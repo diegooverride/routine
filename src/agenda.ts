@@ -55,7 +55,10 @@ export type Occurrence<T extends Routine=Routine> = { routine:T; start:Date; end
  */
 export function occurrencesOn<T extends Routine>(routines:readonly T[], date:Date, today:Date=new Date()):Occurrence<T>[] {
   const localKey=localDateKey(date), todayKey=localDateKey(today);
-  return routines.flatMap(r=>{
+  return routines.flatMap(original=>{
+    // Historical snapshots are bounded and the latest schedule starts after their cutoff.
+    const revision=original.revisions?.find(v=>v.startsOn<=localKey&&v.endsOn>=localKey);
+    const r=revision?{...original,...revision,revisions:undefined}:original;
     if(validate(r)||!r.days.includes(date.getDay() as Day))return [];
     const earliest=isDateKey(r.startsOn)?r.startsOn:todayKey;
     if(localKey<earliest)return [];

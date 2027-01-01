@@ -9,7 +9,8 @@ export const DAYS = [
 ] as const;
 export type Day = (typeof DAYS)[number]['value'];
 export type Draft = { title: string; days: Day[]; time: string; duration: number; reminder: number };
-export type Routine = Draft & { id: string; calendarEventId?: string; calendarName?: string; exported?: boolean; startsOn?: string };
+export type ScheduleRevision = Draft & {startsOn:string;endsOn:string};
+export type Routine = Draft & { revisions?:ScheduleRevision[]; calendarUpdateNeeded?:boolean; id: string; calendarEventId?: string; calendarName?: string; exported?: boolean; startsOn?: string };
 export const DEFAULT_DRAFT: Draft = { title: '', days: [1,2,3,4,5], time: '08:00', duration: 30, reminder: 5 };
 export const DURATION_PRESETS = [10, 15, 20, 30, 45, 60] as const;
 export const MAX_DURATION_MINUTES = 1440;
@@ -53,6 +54,16 @@ export function nextStart(draft: Draft, now = new Date()): Date {
   }
   throw new Error('Não foi possível calcular a próxima rotina.');
 }
+/** Active schedule only; never export a revised series before its effective date. */
+export function nextRoutineStart(routine:Routine,now=new Date()):Date {
+  const start=routine.startsOn;
+  if(start&&start>localDateKey(now)){
+    const [y,m,d]=start.split('-').map(Number);
+    const lower=new Date(y,m-1,d,0,0,0,0);
+    return nextStart(routine,new Date(lower.getTime()-1));
+  }
+  return nextStart(routine,now);
+}
 export function endAt(start: Date, duration: number): Date { return new Date(start.getTime() + duration * 60_000); }
 export function dayLabel(days: Day[]): string {
   if (days.length === 7) return 'Todos os dias';
@@ -72,7 +83,7 @@ const pad = (n:number) => String(n).padStart(2,'0');
 function localStamp(d:Date):string { return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'T'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds()); }
 const escapeText = (v:string) => v.replace(/\\/g,'\\\\').replace(/\r\n|\r|\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
 export function makeIcs(routine: Routine, now = new Date()):string {
-  const start = nextStart(routine,now);
+  const start = nextRoutineStart(routine,now);
   const rule = DAYS.filter(d=>routine.days.includes(d.value)).map(d=>d.ics).join(',');
   const alarm = routine.reminder === 0 ? 'PT0M' : '-PT'+routine.reminder+'M';
   const lines = [

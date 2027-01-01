@@ -1,5 +1,5 @@
 import {addLocalDays,monthStart,occurrencesOn} from './agenda.ts';
-import {localDateKey,validate,type Routine} from './routines.ts';
+import {localDateKey,nextRoutineStart,validate,type Draft,type Routine,type ScheduleRevision} from './routines.ts';
 import {adviceInputFromStats,localAdvice} from './advice.ts';
 
 export const TRACKING_KEY='rotinas:tracking:v1';
@@ -68,8 +68,8 @@ export function removeRoutineHistory(state:TrackingState,routine:Routine,keep:bo
   if(keep){
     const endsOn=isComplete(state,id,today)?today:localDateKey(addLocalDays(now,-1));
     // Retain only what recurring historical counts need, not calendar event identifiers.
-    const snapshot:Routine={id,title:existing.title,days:[...existing.days],time:existing.time,duration:existing.duration,reminder:existing.reminder,startsOn:existing.startsOn};
-    if(validDateKey(snapshot.startsOn)&&snapshot.startsOn<=endsOn)archives.push({routine:snapshot,endsOn,removedOn:today});
+    const snapshot:Routine={id,title:existing.title,days:[...existing.days],time:existing.time,duration:existing.duration,reminder:existing.reminder,startsOn:existing.startsOn,revisions:existing.revisions};
+    if((validDateKey(snapshot.startsOn)&&snapshot.startsOn<=endsOn)||snapshot.revisions?.some(r=>r.startsOn<=endsOn))archives.push({routine:snapshot,endsOn,removedOn:today});
     return {...state,anchors,archives};
   }
   const prefix=encodeURIComponent(id)+'@';
@@ -77,6 +77,27 @@ export function removeRoutineHistory(state:TrackingState,routine:Routine,keep:bo
   return {...state,anchors,archives,completed};
 }
 
+/** Single-record edit keeps prior schedule snapshots and stable logical ID/check-ins.
+ * Today's occurrence is preserved if it started or was explicitly completed.
+ */
+export function reviseRoutine<T extends Routine>(routine:T,draft:Draft,state:TrackingState,now:Date):T {
+  const invalid=validate(draft);if(invalid)throw new Error(invalid);
+  const previous=effectiveRoutine(routine,state,now),today=localDateKey(now);
+  const same=previous.title===draft.title.trim()&&previous.time===draft.time&&previous.duration===draft.duration
+    &&previous.reminder===draft.reminder&&previous.days.length===draft.days.length&&previous.days.every(d=>draft.days.includes(d));
+  if(same)return routine;
+  const occurrence=occurrencesOn([previous],now,now)[0];
+  const keepToday=!!occurrence&&(occurrence.start<=now||isComplete(state,routine.id,today));
+  const cutoff=keepToday?today:localDateKey(addLocalDays(now,-1));
+  const revisions:ScheduleRevision[]=[...(previous.revisions??[])];
+  if(previous.startsOn&&previous.startsOn<=cutoff){
+    revisions.push({title:previous.title,days:[...previous.days],time:previous.time,duration:previous.duration,reminder:previous.reminder,startsOn:previous.startsOn,endsOn:cutoff});
+  }
+  const lower=keepToday?new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,0,-1):now;
+  const fresh={...routine,...draft,title:draft.title.trim(),days:[...draft.days],startsOn:undefined,revisions,
+    exported:false,calendarUpdateNeeded:!!(routine.calendarUpdateNeeded||routine.exported||routine.calendarName||routine.calendarEventId)};
+  return {...fresh,startsOn:localDateKey(nextRoutineStart(fresh,lower))} as T;
+}
 export type MonthlyStats={
   plannedRoutines:number;planned:number;completed:number;open:number;unrecorded:number;future:number;
   due:number;successRate:number|null;archivedRoutines:number;
@@ -107,6 +128,15 @@ export function monthlyStats(routines:readonly Routine[],state:TrackingState,mon
   const due=completed+open+unrecorded;
   return {plannedRoutines:plannedIds.size,planned,completed,open,unrecorded,future,due,successRate:due?Math.round(completed/due*100):null,archivedRoutines:archiveIds.size};
 }
-export function progressTip(stats:MonthlyStats):string{
-  return localAdvice(adviceInputFromStats(stats)).message;
+/** Conservative exact-match categories stay entirely on device, never in provider payloads. */
+export function progressTip(stats:MonthlyStats,routines:readonly Routine[]=[]):string{
+  const base=localAdvice(adviceInputFromStats(stats));
+  if(base.kind==='celebrate'||!stats.planned)return base.message;
+  for(const routine of routines){
+    const title=routine.title.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+    if(/^(leitura|ler|ler (um )?livro|leitura diaria)$/.test(title))return 'Experimente ler algumas páginas depois de um momento que já faz parte do seu dia, como o café. Ajuste o horário se precisar.';
+    if(/^(duolingo|praticar duolingo|idiomas|estudar ingles|praticar ingles)$/.test(title))return 'Se encaixar no seu dia, experimente alguns minutos de idioma logo após uma atividade cotidiana. O horário é uma escolha sua.';
+    if(/^(caminhada|caminhar|movimento|fazer exercicios|exercicio|exercicios)$/.test(title))return 'Escolha um horário que caiba no seu dia e uma duração confortável para começar. Você pode ajustar sua rotina aos poucos.';
+  }
+  return base.message;
 }

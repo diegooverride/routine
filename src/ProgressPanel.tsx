@@ -28,8 +28,8 @@ function Metric({label,value,id,accent=false,divider=false}:{label:string;value:
   </View>;
 }
 
-export function ProgressPanel({stats}:{stats:MonthlyStats}){
-  const tip=progressTip(stats),[dismissed,setDismissed]=useState('');
+export function ProgressPanel({stats,routines=[]}:{stats:MonthlyStats;routines?:readonly Routine[]}){
+  const tip=progressTip(stats,routines),[dismissed,setDismissed]=useState('');
   const rate=stats.successRate;
   return <View style={s.panel}>
     <View style={s.hero}>

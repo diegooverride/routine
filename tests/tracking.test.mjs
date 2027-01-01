@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyTracking,decodeTracking,ensureTrackingAnchors,effectiveRoutine,isComplete,canComplete,setCompletion,removeRoutineHistory,monthlyStats,progressTip} from '../src/tracking.ts';
+import {occurrencesOn} from '../src/agenda.ts';
+import {makeIcs,nextRoutineStart} from '../src/routines.ts';
+import {emptyTracking,decodeTracking,ensureTrackingAnchors,effectiveRoutine,isComplete,canComplete,setCompletion,removeRoutineHistory,monthlyStats,progressTip,reviseRoutine} from '../src/tracking.ts';
 const day=(y,m,d,h=12,min=0)=>new Date(y,m-1,d,h,min);
 const daily={id:'daily',title:'Ler',days:[0,1,2,3,4,5,6],time:'08:00',duration:30,reminder:5,startsOn:'2027-01-01'};
 const late={...daily,id:'late',title:'Estudar',time:'22:30',duration:120};
@@ -84,4 +86,40 @@ test('snapshot de remoção interrompida recupera âncora e não duplica progres
   assert.equal(repaired.anchors[legacy.id],'2027-01-01');
   const stats=monthlyStats([legacy],repaired,now,now);
   assert.equal(stats.planned,31);assert.equal(stats.plannedRoutines,1);assert.equal(stats.archivedRoutines,0);
+});
+
+test('edição mantém check-ins e horários históricos, muda apenas previsões futuras',()=>{
+  const now=day(2027,1,3,10),state=setCompletion(emptyTracking(),daily,now,true,now);
+  const revised=reviseRoutine({...daily,exported:true},{title:'Leitura nova',days:[1,3,5],time:'09:30',duration:25,reminder:10},state,now);
+  assert.equal(revised.id,daily.id);assert.equal(revised.startsOn,'2027-01-04');assert.equal(revised.revisions.length,1);
+  assert.equal(revised.exported,false);assert.equal(revised.calendarUpdateNeeded,true);
+  assert.equal(occurrencesOn([revised],now,now)[0].routine.title,'Ler');
+  assert.equal(occurrencesOn([revised],day(2027,1,4),now)[0].routine.title,'Leitura nova');
+  assert.equal(isComplete(state,revised.id,'2027-01-03'),true);
+  const stats=monthlyStats([revised],state,now,now);
+  assert.equal(stats.planned,15);assert.equal(stats.completed,1);assert.equal(stats.unrecorded,2);assert.equal(stats.plannedRoutines,1);
+  const again=reviseRoutine(revised,{title:'Leitura final',days:[0,1,2,3,4,5,6],time:'12:00',duration:30,reminder:5},state,now);
+  assert.equal(again.revisions.length,1);assert.equal(again.startsOn,'2027-01-04');
+  assert.match(makeIcs(again,now),/DTSTART:20270104T120000/);
+  const history=removeRoutineHistory(state,again,true,now);
+  assert.equal(monthlyStats([],history,now,now).planned,3);
+  assert.equal(monthlyStats([],history,now,now).completed,1);
+  assert.equal(monthlyStats([],removeRoutineHistory(history,again,false,now),now,now).planned,0);
+});
+test('edição antes do primeiro horário pode valer hoje, não cria passado e é reversível só pelo editor',()=>{
+  const now=day(2027,1,3,6),state=emptyTracking();
+  const revised=reviseRoutine(daily,{title:'Ler',days:[0,1,2,3,4,5,6],time:'09:00',duration:30,reminder:5},state,now);
+  assert.equal(revised.startsOn,'2027-01-03');assert.equal(revised.revisions[0].endsOn,'2027-01-02');
+  assert.equal(occurrencesOn([revised],day(2027,1,2),now)[0].routine.time,'08:00');
+  assert.equal(occurrencesOn([revised],now,now)[0].routine.time,'09:00');
+  assert.equal(reviseRoutine(revised,revised,state,now),revised);
+  const legacy=ensureTrackingAnchors(state,[{...daily,startsOn:undefined}],now);
+  const old=reviseRoutine({...daily,startsOn:undefined},{...daily,title:'Novo'},legacy,now);
+  assert.equal(old.revisions.length,0);assert.equal(occurrencesOn([old],day(2027,1,2),now).length,0);
+});
+test('dicas contextuais só reconhecem títulos simples e não inferem categorias sensíveis',()=>{
+  const now=day(2027,1,3),stats=monthlyStats([daily],emptyTracking(),now,now);
+  assert.match(progressTip(stats,[{...daily,title:'Ler um livro'}]),/páginas/);
+  assert.match(progressTip(stats,[{...daily,title:'Duolingo'}]),/idioma/);
+  assert.equal(progressTip(stats,[{...daily,title:'Leitura sobre medicação'}]),progressTip(stats));
 });

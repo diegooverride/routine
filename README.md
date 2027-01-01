@@ -90,3 +90,10 @@ A interface `AdviceProvider.generate(input, signal?)` em `src/advice.ts` tem pro
 - Futuro servidor (.env.example em `server/`): `AI_ENABLED=false`, `OPENAI_API_KEY=` (vazio), `AI_MODEL=gpt-6-luna` como placeholder configurável, sujeito à disponibilidade e decisão futura. Nenhum servidor está implementado ou publicado.
 - Antes de ativar: implementar serviço HTTPS próprio, autenticação/autorização, opt-in revogável verificado no servidor, limites por conta e orçamento, política de retenção e logs sem dados sensíveis. O servidor deve validar novamente categoria genérica escolhida pelo usuário e campos numéricos agregados; nunca receber títulos, IDs de rotinas, notas, dados de agenda ou conteúdo bruto. A chave de provedor fica exclusivamente no servidor. Não aceitar chamadas anônimas nem confiar apenas na flag cliente.
 - Os testes do adapter usam transporte mock; sem requisições reais ao provedor. A configuração pública sozinha não ativa IA sem a camada autenticada futura.
+
+
+### v0.9 — editar rotinas sem reescrever o histórico
+- Edite título, dias, horário, duração e lembrete pelo cartão (Detalhes → Editar rotina) ou pelo menu de uma ocorrência. Cancelar não grava. A rotina conserva seu ID e os check-ins por data.
+- As revisões da programação ficam no mesmo registro local. Os dias passados e a ocorrência de hoje já iniciada ou marcada permanecem; a nova programação é aplicada às próximas ocorrências elegíveis. Antes de começar a atividade de hoje, é possível alterar sua programação para hoje.
+- Editar/excluir não modifica eventos externos. A série antiga precisa ser atualizada/removida de forma manual antes de reimportar o arquivo .ics; nunca se confirma a importação automaticamente.
+- A exclusão oferece manter ou apagar o histórico. Dicas adicionais reconhecem apenas alguns títulos simples de leitura, idiomas e movimento no próprio aparelho. Nada é enviado ao provedor remoto.

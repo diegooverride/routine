@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import {
   DEFAULT_DRAFT, DURATION_PRESETS, MAX_DURATION_MINUTES, ROUTINE_PRESETS,
-  dayLabel, draftFromPreset, endAt, localDateKey, makeRoutine, nextStart, parseDurationMinutes,
+  dayLabel, draftFromPreset, endAt, localDateKey, makeRoutine, nextStart, nextRoutineStart, parseDurationMinutes,
   validate, type Day, type Draft, type Routine, type RoutinePreset,
 } from './src/routines';
 import { availableCalendars, addRoutineToCalendar, downloadRoutine, type CalendarOption } from './src/calendar';
@@ -16,7 +16,7 @@ import { AGENDA_VIEWS, SUNDAY_FIRST, localDay, occurrencesOn, shiftPeriod, type 
 import { AgendaPanel, CalendarCount, PeriodNavigation } from './src/AgendaPanel';
 import { CompletionButton, ProgressPanel } from './src/ProgressPanel';
 import { TRACKING_KEY, emptyTracking, decodeTracking, ensureTrackingAnchors, effectiveRoutine, isComplete,
-  setCompletion, removeRoutineHistory, monthlyStats, type TrackingState } from './src/tracking';
+  setCompletion, removeRoutineHistory, reviseRoutine, monthlyStats, type TrackingState } from './src/tracking';
 
 const KEY = 'rotinas:v1';
 type Saved = Routine & { eventIds?: string[] };
@@ -104,6 +104,7 @@ export default function App() {
   const [durationMode,setDurationMode]=useState<'preset'|'custom'>('preset');
   const [customDuration,setCustomDuration]=useState('');
   const [formOpen,setFormOpen]=useState(false);
+  const [editingId,setEditingId]=useState('');
   const [latestId,setLatestId]=useState('');
   const [detailsFor,setDetailsFor]=useState('');
   const [instructionsFor,setInstructionsFor]=useState('');
@@ -250,13 +251,23 @@ export default function App() {
   }
   function openForm(preset?:RoutinePreset){
     if(busy||!ready)return;
+    setEditingId('');
     const fresh=preset?draftFromPreset(preset):{...DEFAULT_DRAFT,days:[...DEFAULT_DRAFT.days]};
     setDraft(fresh);setRepeatMode(repeatModeFor(fresh.days));setDurationMode('preset');setCustomDuration('');
     setFormError('');setFormNotice('');setError('');setNotice('');setViewMenuOpen(false);setFormFallback(computedFallback);setEditorBaseline(availableHeight);setEditorFocused(false);setFormOpen(true);
   }
+  function openEdit(id:string){
+    const current=saved.find(r=>r.id===id);
+    if(!current||busy||!ready||!trackingReady)return;
+    setEditingId(id);setDraft({title:current.title,days:[...current.days],time:current.time,duration:current.duration,reminder:current.reminder});
+    setRepeatMode(repeatModeFor(current.days));
+    const preset=DURATION_PRESETS.some(n=>n===current.duration);
+    setDurationMode(preset?'preset':'custom');setCustomDuration(preset?'':String(current.duration));
+    setFormError('');setFormNotice('');setError('');setNotice('');setViewMenuOpen(false);setFormFallback(computedFallback);setEditorBaseline(availableHeight);setEditorFocused(false);setFormOpen(true);
+  }
   function closeForm(){
     if(lock.current)return;
-    dismissEditorKeyboard();setFormOpen(false);setFormError('');setFormNotice('');
+    dismissEditorKeyboard();setFormOpen(false);setEditingId('');setFormError('');setFormNotice('');
   }
   function toggle(day:Day){
     change('days',draft.days.includes(day)?draft.days.filter(d=>d!==day):[...draft.days,day]);
@@ -275,6 +286,14 @@ export default function App() {
     if(invalid){setFormError(invalid);return;}
     lock.current=true;setBusy(true);setFormError('');setFormNotice('');setNotice('');setError('');
     try {
+      if(editingId){
+        const previous=saved.find(r=>r.id===editingId);
+        if(!previous||!trackingReady)throw new Error('Não foi possível carregar a rotina para edição.');
+        const revised=reviseRoutine(previous,effectiveDraft,tracking,new Date());
+        await persist(saved.map(item=>item.id===editingId?revised:item));
+        setLatestId(revised.id);setDetailsFor('');setRemoveId('');setNotice(revised===previous?'Nenhuma alteração na rotina.':'Rotina atualizada. Seu histórico permanece.'+(revised.calendarUpdateNeeded?' Atualize ou remova a série anterior na agenda antes de importar novamente.':''));
+        dismissEditorKeyboard();setFormOpen(false);setEditingId('');return;
+      }
       if(Platform.OS!=='web'&&!selected){
         const options=await availableCalendars();setCalendars(options);
         if(!options.length)throw new Error('Nenhuma agenda editável encontrada. Configure Google ou iCloud no celular.');
@@ -338,12 +357,12 @@ export default function App() {
       downloadRoutine(r);
       if(!r.exported)await persist(saved.map(item=>item.id===r.id?{...item,exported:true}:item));
       setDetailsFor(r.id);setInstructionsFor(r.id);
-      setNotice('Arquivo preparado. A importação e o lembrete ainda precisam ser confirmados na agenda.');
+      setNotice((r.calendarUpdateNeeded?'Confira e remova ou atualize a série anterior antes de importar. ':'')+'Arquivo preparado. A importação e o lembrete ainda precisam ser confirmados na agenda.');
     }catch{setError('Não foi possível preparar o arquivo. Tente novamente.');}
     finally{lock.current=false;}
   }
 
-  function nextFor(r:Saved):Date|undefined{try{return nextStart(r,now);}catch{return undefined;}}
+  function nextFor(r:Saved):Date|undefined{try{return nextRoutineStart(r,now);}catch{return undefined;}}
   const sortedSaved=[...saved].sort((a,b)=>(nextFor(a)?.getTime()??Infinity)-(nextFor(b)?.getTime()??Infinity));
   const projectedRoutines=sortedSaved.map(r=>effectiveRoutine(r,tracking,now));
   const todayRoutines=occurrencesOn(projectedRoutines,now,now).map(o=>o.routine);
@@ -356,7 +375,9 @@ export default function App() {
     try{
       const candidate={...effectiveDraft,title:effectiveDraft.title||'Rotina'};
       if(validate(candidate))return '';
-      const date=nextStart(candidate,now), end=endAt(date,candidate.duration);
+      const existing=editingId?saved.find(r=>r.id===editingId):undefined;
+      const revised=existing?reviseRoutine(existing,candidate,tracking,now):undefined;
+      const date=revised?nextRoutineStart(revised,now):nextStart(candidate,now), end=endAt(date,candidate.duration);
       return cap(shortDate(date))+' · '+formatTime(date)+'–'+formatTime(end)+(end.getDate()!==date.getDate()?' (+1 dia)':'');
     }catch{return '';}
   })();
@@ -365,33 +386,37 @@ export default function App() {
   };
 
   function renderRoutine(r:Saved){
-    const next=nextFor(r), end=next?endAt(next,r.duration):undefined;
+    const current=saved.find(item=>item.id===r.id)??r;
+    const next=nextFor(current), occurrence=todayIds.has(r.id)?occurrencesOn([current],now,now)[0]:undefined;
+    const end=occurrence?.end??(next?endAt(next,current.duration):undefined);
     const expanded=detailsFor===r.id;
     const latest=r.id===latestId;
-    return <View key={r.id} style={[s.routine,latest&&s.routineLatest]}>
+    return <View key={r.id} testID={"routine-card-"+r.id} style={[s.routine,latest&&s.routineLatest]}>
       <View style={s.routineSummary}>
         <View style={s.timeRail}>
           <Text style={s.timeBig}>{r.time}</Text>
-          {end&&<Text style={s.timeEnd}>até {formatTime(end)}{next&&end.getDate()!==next.getDate()?' +1d':''}</Text>}
+          {end&&<Text style={s.timeEnd}>até {formatTime(end)}{(occurrence?.start??next)&&end.getDate()!==(occurrence?.start??next)!.getDate()?' +1d':''}</Text>}
         </View>
         <View style={s.routineContent}>
           <Text accessibilityRole="header" style={s.routineTitle}>{r.title}</Text>
           <Text style={s.routineMeta}>{dayLabel(r.days)} · {durationLabel(r.duration)}</Text>
+          {occurrence&&(current.title!==r.title||current.time!==r.time||current.duration!==r.duration||dayLabel(current.days)!==dayLabel(r.days))&&<Text style={s.routineNext}>Próximas: {current.title} · {current.time}</Text>}
           {!todayIds.has(r.id)&&next&&<Text style={s.routineNext}>Próxima: {cap(shortDate(next))}</Text>}
         </View>
       </View>
       {trackingReady&&todayIds.has(r.id)&&<CompletionButton routine={r} date={now}
         completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)} style={wide?s.desktopCompletion:undefined}/>}
-      <View style={[s.statusBar,r.calendarName?s.statusLinked:undefined]}>
-        <View style={[s.statusDot,r.calendarName?s.dotLinked:undefined]}/>
-        <Text style={[s.statusText,r.calendarName?s.statusTextLinked:undefined]}>
-          {r.calendarName?'Na agenda: '+r.calendarName:r.exported?'Arquivo preparado · importação não confirmada':'Salva no aparelho · falta adicionar à agenda'}
+      <View style={[s.statusBar,current.calendarName&&!current.calendarUpdateNeeded?s.statusLinked:undefined]}>
+        <View style={[s.statusDot,current.calendarName&&!current.calendarUpdateNeeded?s.dotLinked:undefined]}/>
+        <Text style={[s.statusText,current.calendarName&&!current.calendarUpdateNeeded?s.statusTextLinked:undefined]}>
+          {current.calendarUpdateNeeded?'Agenda anterior não atualizada':current.calendarName?'Na agenda: '+current.calendarName:current.exported?'Arquivo preparado · importação não confirmada':'Salva no aparelho · falta adicionar à agenda'}
         </Text>
       </View>
+      {current.calendarUpdateNeeded&&<Text style={s.helper}>Antes de importar novamente, atualize ou remova a série antiga da agenda.</Text>}
       <View style={s.detailRow}>
-        {Platform.OS==='web'&&<Button label={r.exported?'Baixar .ics':'Adicionar à agenda (.ics)'}
-          accessibleLabel={r.exported?'Baixar .ics novamente':'Adicionar à minha agenda (.ics)'}
-          secondary onPress={()=>exportRoutine(r)} style={s.exportButton}/>}
+        {Platform.OS==='web'&&<Button label={current.calendarUpdateNeeded?'Baixar .ics atualizado':current.exported?'Baixar .ics':'Adicionar à agenda (.ics)'}
+          accessibleLabel={current.calendarUpdateNeeded?'Baixar .ics atualizado':current.exported?'Baixar .ics novamente':'Adicionar à minha agenda (.ics)'}
+          secondary onPress={()=>exportRoutine(current)} style={s.exportButton}/>}
         <Pressable accessibilityRole="button" accessibilityLabel={(expanded?'Ocultar detalhes de ':'Detalhes e opções de ')+r.title}
           accessibilityState={{expanded}} {...(Platform.OS==='web'?{'aria-expanded':expanded}:{})} onPress={()=>{setDetailsFor(expanded?'':r.id);setRemoveId('');}}
           onFocus={()=>setFocusedAction('details-'+r.id)} onBlur={()=>setFocusedAction('')}
@@ -406,6 +431,8 @@ export default function App() {
           <Chip label={instructionsFor===r.id?'Ocultar instruções':'Como importar'} onPress={()=>setInstructionsFor(instructionsFor===r.id?'':r.id)}/>
           {instructionsFor===r.id&&<View style={s.preview}><Text style={s.helper}>No Google Calendar (computador), abra Configurações → Importar e exportar e selecione o arquivo. No Apple Calendar (Mac), use Arquivo → Importar. Confira dias, horário e lembrete. A importação não é automática.</Text></View>}
         </>}
+        {current.calendarUpdateNeeded&&<Text style={s.helper}>A série externa não foi alterada. Atualize-a ou remova-a manualmente na sua agenda.</Text>}
+        <Chip label="Editar rotina" disabled={!trackingReady||trackingBusy} onPress={()=>openEdit(r.id)}/>
         <Chip label="Remover do RhythmWay" onPress={()=>setRemoveId(r.id)}/>
         {removeId===r.id&&<View style={s.removePrompt}>
           <Text style={s.helper}>Isso não exclui eventos já criados na sua agenda.</Text>
@@ -446,9 +473,9 @@ export default function App() {
     {error!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{error}</Text></View>}
     {trackingError!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{trackingError}</Text></View>}
     {!ready?<View style={s.loading}><ActivityIndicator color={P.green}/><Text style={s.helper}>Carregando suas rotinas...</Text></View>
-            :mainTab==='progress'?(stats?<ProgressPanel stats={stats}/>:<View style={s.loading}><Text style={s.helper}>Acompanhamento local indisponível.</Text></View>)
+            :mainTab==='progress'?(stats?<ProgressPanel stats={stats} routines={saved}/>:<View style={s.loading}><Text style={s.helper}>Acompanhamento local indisponível.</Text></View>)
       :agendaView!=='list'?<AgendaPanel view={agendaView} anchor={agendaAnchor} today={now} routines={projectedRoutines} onSelectDate={setAgendaAnchor} narrow={width<340}
-        tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={toggleCompletion}/>
+        tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={toggleCompletion} onEdit={id=>openEdit(id)} onRemove={id=>{setAgendaView('list');setDetailsFor(id);setRemoveId(id);setNotice('Confirme a exclusão na rotina selecionada.');if(Platform.OS==='web')setTimeout(()=>document.querySelector('[data-testid='+JSON.stringify('routine-card-'+id)+']')?.scrollIntoView({block:'start'}),60);}}/>
       :saved.length===0?<View style={[s.emptyCenter,wide&&s.emptyCenterDesktop]} testID="empty-state"><View style={[s.empty,compactHeight&&s.emptyCompact,wide&&s.emptyDesktop]}>
         {(!compactHeight||wide)&&<View style={s.emptyVisual}><ProgressMark inverse/></View>}
         <Text accessibilityRole="header" style={s.emptyTitle}>Seu primeiro passo começa aqui.</Text>
@@ -539,7 +566,7 @@ export default function App() {
       {!wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={s.createButton}/>}
       <View style={s.footer}>
         <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
-        <Text style={s.footerText}>RHYTHMWAY · V0.8</Text>
+        <Text style={s.footerText}>RHYTHMWAY · V0.9</Text>
         {wide&&<Text style={s.footerCaption}>Tempo para o que importa.</Text>}
       </View>
     </View>
@@ -548,7 +575,7 @@ export default function App() {
   const editorActions=<View testID="routine-editor-footer" style={[s.modalFooter,compactSheet&&s.modalFooterCompact,inlineSave&&s.modalFooterInline]}>
     {formError!==''&&<Text accessibilityRole="alert" style={s.error}>{formError}</Text>}
     {formNotice!==''&&<Text accessibilityRole="alert" style={s.notice}>{formNotice}</Text>}
-    <Button label={busy?'Salvando…':Platform.OS==='web'?'Salvar rotina':selected?'Salvar na agenda':'Escolher agenda'} onPress={save} disabled={busy||!ready}/>
+    <Button label={busy?'Salvando…':editingId?'Salvar alterações':Platform.OS==='web'?'Salvar rotina':selected?'Salvar na agenda':'Escolher agenda'} onPress={save} disabled={busy||!ready}/>
   </View>;
 
   return <SafeAreaView style={[s.safe,webHeightStyle]}>
@@ -556,19 +583,19 @@ export default function App() {
     {fallback
       ?<ScrollView testID="dashboard-fallback" contentContainerStyle={[s.page,wide&&s.pageWide]} keyboardShouldPersistTaps="handled">{dashboard}</ScrollView>
       :<View testID="dashboard-viewport" style={[s.page,s.pageFixed,wide&&s.pageWide]}>{dashboard}</View>}
-    <Modal accessibilityLabel="Nova rotina" transparent animationType="none" visible={formOpen} onRequestClose={closeForm}>
+    <Modal accessibilityLabel={editingId?"Editar rotina":"Nova rotina"} transparent animationType="none" visible={formOpen} onRequestClose={closeForm}>
       <KeyboardAvoidingView style={[s.modalBackdrop,wide&&s.modalBackdropWide,webModalHeightStyle]} behavior={Platform.OS==='ios'?'padding':undefined}>
         <SafeAreaView testID="routine-editor-sheet" style={[s.modal,wide&&s.modalWide,compactSheet&&s.modalShort]}>
           {!wide&&!compactSheet&&<View style={s.sheetHandleArea}><View style={s.sheetHandle}/></View>}
           <View style={[s.modalHeader,compactSheet&&s.modalHeaderCompact]}>
-            <View style={s.modalHeaderCopy}>{!compactSheet&&<Text style={s.eyebrow}>ORGANIZE SEU TEMPO</Text>}<Text accessibilityRole="header" style={[s.modalTitle,compactSheet&&s.modalTitleCompact]}>Nova rotina</Text></View>
+            <View style={s.modalHeaderCopy}>{!compactSheet&&<Text style={s.eyebrow}>ORGANIZE SEU TEMPO</Text>}<Text accessibilityRole="header" style={[s.modalTitle,compactSheet&&s.modalTitleCompact]}>{editingId?"Editar rotina":"Nova rotina"}</Text></View>
             {keyboardActive&&<Pressable accessibilityRole="button" accessibilityLabel="Ocultar teclado" onPress={dismissEditorKeyboard} style={({pressed})=>[s.keyboardButton,pressed&&s.pressed]}><View style={s.keyboardChevron}/></Pressable>}
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancelar criação" accessibilityState={{disabled:busy}} onPress={closeForm} disabled={busy}
+            <Pressable accessibilityRole="button" accessibilityLabel={editingId?"Cancelar edição":"Cancelar criação"} accessibilityState={{disabled:busy}} onPress={closeForm} disabled={busy}
               onFocus={()=>setFocusedAction('cancel')} onBlur={()=>setFocusedAction('')}
               style={({pressed})=>[s.cancelButton,focusedAction==='cancel'&&s.textFocused,pressed&&s.pressed]}><Text style={s.cancelText}>Cancelar</Text></Pressable>
           </View>
           <ScrollView testID="routine-editor-scroll" style={s.modalScroll} contentContainerStyle={[s.modalBody,compactSheet&&s.modalBodyCompact]} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS==='ios'?'interactive':'none'}>
-            {!compactSheet&&<Text style={s.modalIntro}>Escolha o que fazer, quando fazer e o tempo que você quer reservar.</Text>}
+            {!compactSheet&&<Text style={s.modalIntro}>{editingId?"O histórico registrado permanece. A nova programação vale nas próximas ocorrências.":"Escolha o que fazer, quando fazer e o tempo que você quer reservar."}</Text>}{editingId&&<Text style={s.helper}>A agenda externa não será alterada automaticamente.</Text>}
             <Field label="Atividade">
               <TextInput accessibilityLabel="Atividade" placeholder="Ex.: Ler um livro" placeholderTextColor="#657786" style={s.input}
                 value={draft.title} maxLength={100} onChangeText={v=>change('title',v)} editable={!busy} onFocus={focusEditorField} onBlur={()=>setEditorFocused(false)} returnKeyType="done" onSubmitEditing={dismissEditorKeyboard}/>
@@ -601,7 +628,7 @@ export default function App() {
             <Field label="Lembrete">
               <View style={s.row}>{[0,5,10,15,30].map(n=><Chip key={n} label={n===0?'Na hora':n+' min antes'} selected={draft.reminder===n} onPress={()=>change('reminder',n)}/>)}</View>
             </Field>
-            {Platform.OS!=='web'&&calendars.length>0&&<Field label="Agenda de destino">
+            {Platform.OS!=='web'&&!editingId&&calendars.length>0&&<Field label="Agenda de destino">
               <View style={s.row}>{calendars.map(c=><Chip key={c.id} label={c.label} selected={selected?.id===c.id} onPress={()=>setSelected(c)}/>)}</View>
             </Field>}
             {nextPreview!==''&&<View style={s.preview}>

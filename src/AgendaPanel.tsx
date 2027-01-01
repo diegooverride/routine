@@ -43,8 +43,9 @@ export function PeriodNavigation({view,anchor,onPrevious,onNext,onToday,currentL
   </View>;
 }
 
-type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void};
-function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle}:{item:Occurrence}&CompletionProps){
+type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void;onEdit:(id:string)=>void;onRemove:(id:string)=>void};
+function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle,onEdit,onRemove}:{item:Occurrence}&CompletionProps){
+  const [options,setOptions]=useState(false);
   const checkable=trackingReady&&localDateKey(item.start)<=localDateKey(today);
   const complete=isComplete(tracking,item.routine.id,localDateKey(item.start));
   const offset=civilDayOffset(item.start,item.end);
@@ -57,11 +58,17 @@ function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle
       <Text style={s.occDetails}>{item.routine.duration} min · {item.routine.reminder===0?'lembrete na hora':'lembrete '+item.routine.reminder+' min antes'}</Text>
       {!checkable&&<View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>{complete?'Concluída':'Prevista'}</Text></View>}
       {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
+      <Pressable accessibilityRole="button" accessibilityLabel={'Opções de '+item.routine.title} accessibilityState={{expanded:options}}
+        onPress={()=>setOptions(v=>!v)} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>{options?'Ocultar opções':'Opções ···'}</Text></Pressable>
+      {options&&<View style={s.occActions}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Editar rotina (todas as próximas ocorrências)" onPress={()=>{setOptions(false);onEdit(item.routine.id);}} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>Editar rotina</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Excluir rotina" onPress={()=>{setOptions(false);onRemove(item.routine.id);}} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>Excluir rotina</Text></Pressable>
+      </View>}
     </View>
   </View>;
 }
 
-function DayGroup({date,today,items,tracking,trackingReady,trackingBusy,onToggle}:{date:Date;items:Occurrence[]}&CompletionProps){
+function DayGroup({date,today,items,tracking,trackingReady,trackingBusy,onToggle,onEdit,onRemove}:{date:Date;items:Occurrence[]}&CompletionProps){
   const isToday=localDateKey(date)===localDateKey(today);
   const past=localDateKey(date)<localDateKey(today);
   return <View style={s.dayGroup} testID="agenda-day">
@@ -70,7 +77,7 @@ function DayGroup({date,today,items,tracking,trackingReady,trackingBusy,onToggle
       <Text accessibilityRole="header" style={s.dayTitle}>{dayHeading(date)}{isToday?' · Hoje':''}</Text>
       <Text style={s.dayCount}>{items.length} {items.length===1?'atividade':'atividades'}</Text>
     </View>
-    {items.length?items.map(item=><OccurrenceCard key={item.key} item={item} today={today} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/>)
+    {items.length?items.map(item=><OccurrenceCard key={item.key} item={item} today={today} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove}/>)
       :<View style={s.emptyDay}><Text style={s.emptyDayText}>{past?'Sem projeções registradas nesta data.':'Nenhuma rotina prevista neste dia.'}</Text></View>}
   </View>;
 }
@@ -90,7 +97,7 @@ function MonthCell({date,anchor,today,count,onPress}:{date:Date;anchor:Date;toda
   </Pressable>;
 }
 
-export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,tracking,trackingReady,trackingBusy,onToggle}:{
+export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,tracking,trackingReady,trackingBusy,onToggle,onEdit,onRemove}:{
   view:TemporalView;anchor:Date;routines:Routine[];onSelectDate:(date:Date)=>void;narrow:boolean;
 }&CompletionProps){
   const dates=periodDays(view,anchor);
@@ -111,9 +118,9 @@ export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,trac
     </View>
     {month&&<>{narrow?<ScrollView horizontal showsHorizontalScrollIndicator>{grid}</ScrollView>:grid}</>}
     {routines.length===0?<View style={s.noRoutines}><Text style={s.noRoutinesTitle}>Nenhuma rotina cadastrada.</Text><Text style={s.summaryText}>Use Nova rotina para reservar seu primeiro horário.</Text></View>:month
-      ?<View style={s.selectedDay} accessibilityLiveRegion="polite"><DayGroup date={anchor} today={today} items={selectedItems} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/></View>
-      :days.map(({date,items})=><DayGroup key={localDateKey(date)} date={date} today={today} items={items} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/>)}
-    <Text style={s.disclaimer}>Projeções das suas regras locais; conclusões são registradas manualmente. Não confirmamos importação na agenda. Gerencie as rotinas na Lista.</Text>
+      ?<View style={s.selectedDay} accessibilityLiveRegion="polite"><DayGroup date={anchor} today={today} items={selectedItems} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove}/></View>
+      :days.map(({date,items})=><DayGroup key={localDateKey(date)} date={date} today={today} items={items} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove}/>)}
+    <Text style={s.disclaimer}>Projeções das suas regras locais; conclusões são registradas manualmente. Não confirmamos importação na agenda. Editar e excluir afetam as próximas ocorrências da rotina.</Text>
   </View>;
 }
 
@@ -150,6 +157,8 @@ const s=StyleSheet.create({
   startTime:{fontSize:21,color:P.ink,fontWeight:'800',letterSpacing:-.4,fontVariant:['tabular-nums']},
   endTime:{fontSize:12,lineHeight:17,color:P.muted,fontVariant:['tabular-nums']},
   occContent:{flex:1,minWidth:0,gap:4},
+  occOption:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:8},
+  occActions:{flexDirection:'row',flexWrap:'wrap',gap:4},
   occTitle:{fontWeight:'800',fontSize:17,lineHeight:21,color:P.ink},
   occDetails:{fontSize:13,lineHeight:18,color:P.muted},
   occBadge:{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:7,paddingVertical:4,borderRadius:8,backgroundColor:P.soft},
