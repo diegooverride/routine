@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {chartSpec} from '../src/chartData.ts';
 import {occurrencesOn} from '../src/agenda.ts';
 import {makeIcs,nextRoutineStart} from '../src/routines.ts';
 import {emptyTracking,decodeTracking,ensureTrackingAnchors,effectiveRoutine,isComplete,canComplete,setCompletion,removeRoutineHistory,monthlyStats,progressTip,reviseRoutine,weeklyProgress,monthlyTrend} from '../src/tracking.ts';
@@ -150,4 +151,21 @@ test('gráficos respeitam fevereiro bissexto, legado, dias overnight e meses sem
   const trend=monthlyTrend([{...daily,startsOn:undefined}],anchor,now,now);
   assert.equal(trend[0].stats.planned,0);assert.equal(trend[1].stats.planned,0);assert.equal(trend[2].stats.planned,18);
   assert.ok(weeklyProgress([],state,now,now).every(w=>w.stats.successRate===null));
+});
+
+test('modelos de exportação e visualização têm os mesmos dados agregados, sem título ou ID de rotina',()=>{
+  const now=day(2027,1,3,10),routine={...daily,id:'private-id',title:'private-title'},state=setCompletion(emptyTracking(),routine,now,true,now);
+  const stats=monthlyStats([routine],state,now,now);
+  const distribution=chartSpec('distribution',stats,[routine],state,now,now);
+  assert.equal(distribution.rows[0].denominator,31);
+  assert.deepEqual(distribution.rows[0].parts.map(p=>p.count),[1,0,2,28]);
+  assert.equal(distribution.legend.reduce((n,p)=>n+p.count,0),31);
+  const weeks=chartSpec('weeks',stats,[routine],state,now,now);
+  assert.equal(weeks.rows.reduce((n,w)=>n+w.denominator,0),3);
+  const trend=chartSpec('trend',stats,[routine],state,now,now);
+  assert.equal(trend.rows[0].value,'—');assert.equal(trend.rows[2].value,'33%');
+  for(const spec of [distribution,weeks,trend]){assert.equal(spec.fileMonth,'2027-01');assert.ok(!JSON.stringify(spec).includes('private-title'));assert.ok(!JSON.stringify(spec).includes('private-id'));}
+  const empty=monthlyStats([],emptyTracking(),now,now);
+  assert.equal(chartSpec('distribution',empty,[],emptyTracking(),now,now).rows[0].value,'—');
+  assert.equal(chartSpec('trend',empty,[],emptyTracking(),now,now).rows[2].value,'—');
 });

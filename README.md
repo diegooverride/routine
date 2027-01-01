@@ -110,3 +110,9 @@ A interface `AdviceProvider.generate(input, signal?)` em `src/advice.ts` tem pro
 - Todas as visualizações da agenda usam o mesmo menu de opções: edição, exportação .ics quando disponível, instruções, lembrete, próxima ocorrência e exclusão com escolha de histórico. Editar/excluir continua local e não modifica eventos externos.
 - Controle de conclusão com área de toque de 48px e apenas um quadrado visível; navegação e CTA em formato de pílula.
 - Gráfico semanal de ocorrências até agora (feitas, em aberto, sem registro), com futuras separadas; evolução dos três meses até o selecionado. Ambos usam a mesma contagem civil local dos totais, respeitam revisões/arquivamento e não atribuem 0% a meses sem denominador.
+
+
+### v0.12 — cartões compactos e exportação de gráficos
+- Check-in à esquerda, horário em uma linha, título e metadados centrais, reticências no canto direito com as mesmas ações da agenda.
+- Resumo mensal compacto, três abas exclusivas: Distribuição (composição de todas as planejadas, inclusive futuras), Semanas (colunas empilhadas das elegíveis), Evolução (taxa dos três meses, com ausência indicada por —).
+- Exporta PNG do gráfico selecionado no navegador, gerado localmente com Canvas (1080 px de largura, altura conforme gráfico), título, período, legenda, valores e identidade RhythmWay. Não contém nomes/IDs de atividades nem faz requisição externa. Downloads dependem do suporte do navegador. A exportação de imagens no app nativo não está implementada; use a versão web.

@@ -22,17 +22,17 @@ function Row({label,icon,onPress,disabled=false,destructive=false}:{label:string
     onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}
     style={({pressed})=>[s.row,focused&&s.focus,disabled&&s.disabled,pressed&&s.pressed]}>{content}</Pressable>:<View style={[s.row,s.info]}>{content}</View>;
 }
-type Props={routine:Routine;displayTitle:string;now:Date;disabled:boolean;onEdit:()=>void;onExport:()=>void;onRemove:(keep:boolean)=>void};
-export function RoutineActions({routine,displayTitle,now,disabled,onEdit,onExport,onRemove}:Props){
+type Props={routine:Routine;displayTitle:string;now:Date;disabled:boolean;onEdit:()=>void;onExport:()=>void;onRemove:(keep:boolean)=>void;renderHeader:(trigger:React.ReactNode)=>React.ReactNode;footer?:React.ReactNode};
+export function RoutineActions({routine,displayTitle,now,disabled,onEdit,onExport,onRemove,renderHeader,footer}:Props){
   const [open,setOpen]=useState(false),[remove,setRemove]=useState(false),[instructions,setInstructions]=useState(false),[focus,setFocus]=useState(false);
   let next:Date|undefined;try{next=nextRoutineStart(routine,now);}catch{}
   const date=next?.toLocaleDateString('pt-BR',{weekday:'short',day:'numeric',month:'short'})??'';
   const time=next?.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',hour12:false})??'';
   const exportLabel=routine.calendarUpdateNeeded?'Baixar .ics atualizado':routine.exported?'Baixar .ics novamente':'Adicionar à minha agenda (.ics)';
-  return <View style={s.wrap}>
-    <Pressable accessibilityRole="button" accessibilityLabel={'Opções de '+displayTitle} accessibilityState={{expanded:open}} {...(Platform.OS==='web'?{'aria-expanded':open}:{})}
-      onPress={()=>{setOpen(v=>!v);setRemove(false);setInstructions(false);}} onFocus={()=>setFocus(true)} onBlur={()=>setFocus(false)}
-      style={({pressed})=>[s.trigger,focus&&s.focus,pressed&&s.pressed]}><IconMark kind="dots"/><Text style={s.triggerText}>{open?'Ocultar opções':'Opções'}</Text></Pressable>
+  const trigger=<Pressable accessibilityRole="button" accessibilityLabel={'Opções de '+displayTitle} accessibilityState={{expanded:open}} {...(Platform.OS==='web'?{'aria-expanded':open}:{})}
+      onPress={()=>{setOpen(v=>!v);setRemove(false);setInstructions(false);}} onFocus={event=>setFocus(Platform.OS!=='web'||(event.target as unknown as HTMLElement)?.matches?.(':focus-visible')===true)} onBlur={()=>setFocus(false)}
+      style={({pressed})=>[s.trigger,focus&&s.focus,pressed&&s.pressed]}><IconMark kind="dots"/></Pressable>;
+  return <View style={s.wrap}>{renderHeader(trigger)}{footer}
     {open&&<View style={s.menu} testID={'routine-options-'+routine.id}>
       <Row icon="edit" label="Editar rotina" disabled={disabled} onPress={onEdit}/>
       {Platform.OS==='web'&&<>
@@ -55,7 +55,7 @@ export function RoutineActions({routine,displayTitle,now,disabled,onEdit,onExpor
   </View>;
 }
 const s=StyleSheet.create({
-  wrap:{alignSelf:'stretch'},trigger:{minHeight:44,alignSelf:'flex-start',flexDirection:'row',alignItems:'center',paddingHorizontal:8,gap:7,borderRadius:22,borderWidth:2,borderColor:'transparent'},
+  wrap:{alignSelf:'stretch',gap:4},trigger:{width:44,height:44,minWidth:44,minHeight:44,flexShrink:0,alignItems:'center',justifyContent:'center',borderRadius:22,borderWidth:2,borderColor:'transparent'},
   triggerText:{fontSize:13,color:P.green,fontWeight:'800'},menu:{borderTopWidth:1,borderColor:P.line,paddingTop:4,gap:2},
   row:{minHeight:48,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:8,paddingVertical:4,borderRadius:10,borderWidth:2,borderColor:'transparent'},
   info:{minHeight:36,paddingVertical:2},rowText:{flex:1,minWidth:0,fontSize:14,lineHeight:19,fontWeight:'600'},focus:{borderColor:P.ink},disabled:{opacity:.5},pressed:{backgroundColor:P.soft},

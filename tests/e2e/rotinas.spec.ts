@@ -461,7 +461,7 @@ test('ícones no menu vertical, horário inteiro e check quadrado no canto',asyn
     const card=page.getByTestId('routine-card-clock0');
     const [cb,rb]=await Promise.all([check.boundingBox(),card.boundingBox()]);
     expect(cb!.width).toBeGreaterThanOrEqual(44);expect(cb!.height).toBeGreaterThanOrEqual(44);expect(cb!.width).toBeCloseTo(cb!.height,0);
-    expect(rb!.x+rb!.width-(cb!.x+cb!.width)).toBeLessThan(20);expect(cb!.y-rb!.y).toBeLessThan(20);
+    expect(cb!.x-rb!.x).toBeLessThan(20);expect(cb!.y-rb!.y).toBeLessThan(20);const optionBox=await card.getByRole('button',{name:'Opções de Rotina 08:20',exact:true}).boundingBox();expect(optionBox!.width).toBeGreaterThanOrEqual(44);expect(rb!.x+rb!.width-(optionBox!.x+optionBox!.width)).toBeLessThan(20);
     const was=await check.getAttribute('aria-pressed');await check.click();await expect(check).toHaveAttribute('aria-pressed',was==='true'?'false':'true');
     await page.reload();await expect(check).toHaveAttribute('aria-pressed',was==='true'?'false':'true');
     const toggle=page.getByTestId('routine-view-toggle');await toggle.click();
@@ -497,11 +497,43 @@ test('menu unificado e gráficos reais nas cinco visualizações',async({page},i
   }
   await page.getByRole('button',{name:'Progresso',exact:true}).click();
   await expect(page.getByTestId('progress-completed')).toHaveText('1');
+  await page.getByRole('button',{name:'Semanas',exact:true}).click();
   const weeks=page.getByTestId('weekly-progress-chart'),trend=page.getByTestId('monthly-trend-chart');
   await expect(weeks).toContainText('01–02');await expect(weeks).toContainText('03–09 · parcial');
   await expect(weeks.getByTestId('week-2027-01-03')).toContainText('1/1 feitas');
+  await page.getByRole('button',{name:'Evolução',exact:true}).click();
+  await expect(weeks).toHaveCount(0);
   await expect(trend.getByTestId('trend-2026-12')).toContainText('—');
   await expect(trend.getByTestId('trend-2027-01')).toContainText('33%');
   await expect(trend.getByTestId('trend-2027-01')).toContainText('1 de 3 ocorrências até agora');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth+1));
+});
+
+test('exporta apenas o gráfico selecionado como PNG local real',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-03T15:00:00Z'));
+  if(info.project.name==='mobile')await page.setViewportSize({width:390,height:844});
+  const external:string[]=[];page.on('request',request=>{if(/^https?:/.test(request.url())&&!request.url().includes('127.0.0.1'))external.push(request.url());});
+  await page.goto('/');
+  await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([{id:'secret-id',title:'Atividade privada',days:[0,1,2,3,4,5,6],time:'08:20',duration:25,reminder:5,startsOn:'2027-01-01'}])));
+  await page.reload();await page.getByTestId('completion-secret-id-2027-01-03').click();
+  await page.getByRole('button',{name:'Progresso',exact:true}).click();
+  await expect(page.getByTestId('progress-rate')).toHaveText('33%');
+  const before=await page.evaluate(()=>[localStorage.getItem('rotinas:v1'),localStorage.getItem('rotinas:tracking:v1')]);
+  for(const [label,key,testId] of [['Distribuição','distribution','distribution-chart'],['Semanas','weeks','weekly-progress-chart'],['Evolução','trend','monthly-trend-chart']]){
+    await page.getByRole('button',{name:label,exact:true}).click();await expect(page.getByTestId(testId)).toBeVisible();
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Exportar gráfico como PNG',exact:true}).click()]);
+    expect(download.suggestedFilename()).toBe('rhythmway-progresso-2027-01-'+key+'.png');
+    const buffer=await readFile((await download.path())!);
+    expect(buffer.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');expect(buffer.readUInt32BE(16)).toBe(1080);
+    expect(buffer.readUInt32BE(20)).toBeGreaterThanOrEqual(720);expect(buffer.length).toBeGreaterThan(5000);
+    await expect(page.getByText('Imagem preparada para download.',{exact:true})).toBeVisible();
+  }
+  expect(await page.evaluate(()=>[localStorage.getItem('rotinas:v1'),localStorage.getItem('rotinas:tracking:v1')])).toEqual(before);
+  expect(external).toEqual([]);
+  await page.getByRole('button',{name:'Período anterior',exact:true}).click();
+  await expect(page.getByTestId('progress-rate')).toHaveText('—');
+  await page.getByRole('button',{name:'Distribuição',exact:true}).click();
+  await expect(page.getByTestId('distribution-chart')).toContainText('Nenhuma ocorrência planejada.');
+  const [empty]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Exportar gráfico como PNG',exact:true}).click()]);
+  expect(empty.suggestedFilename()).toBe('rhythmway-progresso-2026-12-distribution.png');
 });

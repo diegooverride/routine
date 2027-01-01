@@ -43,14 +43,15 @@ export function PeriodNavigation({view,anchor,onPrevious,onNext,onToday,currentL
   </View>;
 }
 
-type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void;renderOptions:(id:string,title:string)=>React.ReactNode};
+type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void;renderOptions:(id:string,title:string,renderHeader:(trigger:React.ReactNode)=>React.ReactNode,footer?:React.ReactNode)=>React.ReactNode};
 function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle,renderOptions}:{item:Occurrence}&CompletionProps){
   const {fontScale}=useWindowDimensions();
   const checkable=trackingReady&&localDateKey(item.start)<=localDateKey(today);
   const complete=isComplete(tracking,item.routine.id,localDateKey(item.start));
   const offset=civilDayOffset(item.start,item.end);
-  return <View style={s.occurrence} testID="agenda-occurrence"><View style={s.occSummary}>
-    <View style={[s.occTime,fontScale>1.2&&{width:Math.ceil(92*fontScale)}]}><Text testID="agenda-start-time" numberOfLines={1} style={s.startTime}>{time(item.start)}</Text>
+  return <View style={s.occurrence} testID="agenda-occurrence">{renderOptions(item.routine.id,item.routine.title,trigger=><View style={s.occSummary}>
+    {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
+    <View style={[s.occTime,fontScale>1.2&&{width:Math.ceil(70*fontScale)}]}><Text testID="agenda-start-time" numberOfLines={1} style={s.startTime}>{time(item.start)}</Text>
       <Text testID="agenda-end-time" numberOfLines={1} style={s.endTime}>até {time(item.end)}</Text>{offset>0&&<Text style={s.endTime}>+{offset} {offset===1?'dia':'dias'}</Text>}
     </View>
     <View style={s.occContent}>
@@ -59,8 +60,8 @@ function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle
       {!checkable&&<View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>{complete?'Concluída':'Prevista'}</Text></View>}
 
     </View>
-    {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
-    </View>{renderOptions(item.routine.id,item.routine.title)}
+    {trigger}
+    </View>)}
   </View>;
 }
 
@@ -149,15 +150,15 @@ const s=StyleSheet.create({
   emptyDay:{borderWidth:1,borderColor:P.line,borderRadius:11,paddingHorizontal:11,paddingVertical:10,backgroundColor:P.white},
   emptyDayText:{fontSize:13,lineHeight:18,color:P.muted},
   occurrence:{gap:4,borderWidth:1,borderColor:P.line,borderRadius:14,padding:12,backgroundColor:P.white},
-  occSummary:{flexDirection:'row',alignItems:'flex-start',gap:8,flexWrap:'wrap'},
-  occTime:{width:92,minWidth:92,flexShrink:0,borderRightWidth:1,borderColor:P.line,paddingRight:7,gap:4},
-  startTime:{fontSize:22,flexShrink:0,color:P.ink,fontWeight:'800',letterSpacing:-.4,fontVariant:['tabular-nums']},
-  endTime:{fontSize:12,flexShrink:0,lineHeight:17,color:P.muted,fontVariant:['tabular-nums']},
-  occContent:{flex:1,minWidth:0,gap:4},
+  occSummary:{flexDirection:'row',alignItems:'flex-start',gap:4,flexWrap:'wrap'},
+  occTime:{width:70,minWidth:70,flexShrink:0,borderRightWidth:1,borderColor:P.line,paddingRight:5,gap:2},
+  startTime:{fontSize:19,flexShrink:0,color:P.ink,fontWeight:'800',letterSpacing:-.4,fontVariant:['tabular-nums']},
+  endTime:{fontSize:11,flexShrink:0,lineHeight:17,color:P.muted,fontVariant:['tabular-nums']},
+  occContent:{flex:1,minWidth:0,gap:2,paddingTop:2},
   occOption:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:8},
   occActions:{flexDirection:'row',flexWrap:'wrap',gap:4},
   occTitle:{fontWeight:'800',fontSize:17,lineHeight:21,color:P.ink},
-  occDetails:{fontSize:13,lineHeight:18,color:P.muted},
+  occDetails:{fontSize:12,lineHeight:16,color:P.muted},
   occBadge:{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:7,paddingVertical:4,borderRadius:8,backgroundColor:P.soft},
   occDot:{width:6,height:6,borderRadius:3,backgroundColor:P.green},
   occStatus:{color:P.green,fontSize:12,fontWeight:'700'},

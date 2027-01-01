@@ -402,10 +402,10 @@ export default function App() {
     const digits=value.replace(/[^0-9]/g,'').slice(0,4);return digits.length>2?digits.slice(0,2)+':'+digits.slice(2):digits;
   };
 
-  function renderOptions(id:string,displayTitle:string){
+  function renderOptions(id:string,displayTitle:string,renderHeader:(trigger:React.ReactNode)=>React.ReactNode,footer?:React.ReactNode){
     const current=saved.find(item=>item.id===id);
     return current?<RoutineActions routine={current} displayTitle={displayTitle} now={now} disabled={!trackingReady||trackingBusy}
-      onEdit={()=>openEdit(id)} onExport={()=>exportRoutine(current)} onRemove={keep=>removeLocal(id,keep)}/>:null;
+      onEdit={()=>openEdit(id)} onExport={()=>exportRoutine(current)} onRemove={keep=>removeLocal(id,keep)} renderHeader={renderHeader} footer={footer}/>:null;
   }
 
   function renderRoutine(r:Saved){
@@ -414,20 +414,21 @@ export default function App() {
     const end=occurrence?.end??(next?endAt(next,current.duration):undefined);
     const latest=r.id===latestId;
     return <View key={r.id} testID={"routine-card-"+r.id} style={[s.routine,latest&&s.routineLatest]}>
-      <View style={s.routineSummary}>
-        <View style={[s.timeRail,fontScale>1.2&&{width:Math.ceil(92*fontScale),minWidth:Math.ceil(92*fontScale)}]}>
+      {renderOptions(current.id,r.title,trigger=><View style={s.routineSummary}>
+        {trackingReady&&todayIds.has(r.id)&&<CompletionButton routine={r} date={now}
+          completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)}/>}
+        <View style={[s.timeRail,fontScale>1.2&&{width:Math.ceil(70*fontScale),minWidth:Math.ceil(70*fontScale)}]}>
           <Text testID="routine-start-time" numberOfLines={1} style={s.timeBig}>{r.time}</Text>
           {end&&<><Text testID="routine-end-time" numberOfLines={1} style={s.timeEnd}>até {formatTime(end)}</Text>{(occurrence?.start??next)&&end.getDate()!==(occurrence?.start??next)!.getDate()&&<Text style={s.timeEnd}>+1 dia</Text>}</>}
         </View>
         <View style={s.routineContent}>
           <Text accessibilityRole="header" style={s.routineTitle}>{r.title}</Text>
-          <Text style={s.routineMeta}>{dayLabel(r.days)} · {durationLabel(r.duration)}</Text>
+          <Text style={s.routineMeta}>{dayLabel(r.days)} · {durationLabel(r.duration)}</Text><Text style={s.routineMeta}>{r.reminder===0?'Lembrete na hora':'Lembrete '+r.reminder+' min antes'}</Text>
           {occurrence&&(current.title!==r.title||current.time!==r.time||current.duration!==r.duration||dayLabel(current.days)!==dayLabel(r.days))&&<Text style={s.routineNext}>Próximas: {current.title} · {current.time}</Text>}
           {!todayIds.has(r.id)&&next&&<Text style={s.routineNext}>Próxima: {cap(shortDate(next))}</Text>}
         </View>
-        {trackingReady&&todayIds.has(r.id)&&<CompletionButton routine={r} date={now}
-          completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)}/>}
-      </View>
+        {trigger}
+      </View>,<>
       <View style={[s.statusBar,current.calendarName&&!current.calendarUpdateNeeded?s.statusLinked:undefined]}>
         <View style={[s.statusDot,current.calendarName&&!current.calendarUpdateNeeded?s.dotLinked:undefined]}/>
         <Text style={[s.statusText,current.calendarName&&!current.calendarUpdateNeeded?s.statusTextLinked:undefined]}>
@@ -435,8 +436,7 @@ export default function App() {
         </Text>
       </View>
       {current.calendarUpdateNeeded&&<Text style={s.helper}>Antes de importar novamente, atualize ou remova a série antiga da agenda.</Text>}
-      {renderOptions(current.id,r.title)}
-
+      </>)}
     </View>;
   }
 
@@ -560,7 +560,7 @@ export default function App() {
       {!wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={s.createButton}/>}
       <View style={s.footer}>
         <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
-        <Text style={s.footerText}>RHYTHMWAY · V0.11</Text>
+        <Text style={s.footerText}>RHYTHMWAY · V0.12</Text>
         {wide&&<Text style={s.footerCaption}>Tempo para o que importa.</Text>}
       </View>
     </View>
@@ -743,15 +743,15 @@ const s=StyleSheet.create({
   groupCount:{fontSize:12,color:P.muted,marginLeft:'auto'},
   routine:{backgroundColor:P.white,borderRadius:16,borderWidth:1,borderColor:P.line,padding:12,gap:7},
   routineLatest:{borderColor:P.green,borderWidth:2,padding:11},
-  routineSummary:{flexDirection:'row',alignItems:'flex-start',gap:8,flexWrap:'wrap'},
-  timeRail:{width:92,minWidth:92,flexShrink:0,borderRightWidth:1,borderColor:P.line,paddingRight:8,paddingTop:1,paddingBottom:6,gap:4},
-  timeBig:{fontSize:22,lineHeight:28,flexShrink:0,color:P.ink,fontWeight:'800',fontVariant:['tabular-nums'],letterSpacing:-.5},
-  timeEnd:{color:P.muted,fontSize:12,lineHeight:16,flexShrink:0,fontVariant:['tabular-nums']},
+  routineSummary:{flexDirection:'row',alignItems:'flex-start',gap:4,flexWrap:'wrap'},
+  timeRail:{width:70,minWidth:70,flexShrink:0,borderRightWidth:1,borderColor:P.line,paddingRight:5,paddingTop:2,gap:2},
+  timeBig:{fontSize:19,lineHeight:24,flexShrink:0,color:P.ink,fontWeight:'800',fontVariant:['tabular-nums'],letterSpacing:-.5},
+  timeEnd:{color:P.muted,fontSize:11,lineHeight:15,flexShrink:0,fontVariant:['tabular-nums']},
   timeDot:{width:8,height:8,borderRadius:4,backgroundColor:P.outline,marginTop:6},
   dotLinked:{backgroundColor:P.green},
-  routineContent:{flex:1,minWidth:0,gap:4},
-  routineTitle:{color:P.ink,fontSize:19,lineHeight:23,fontWeight:'800',letterSpacing:-.3},
-  routineMeta:{color:P.muted,fontSize:13,lineHeight:18},
+  routineContent:{flex:1,minWidth:0,gap:2,paddingTop:2},
+  routineTitle:{color:P.ink,fontSize:17,lineHeight:21,fontWeight:'800',letterSpacing:-.3},
+  routineMeta:{color:P.muted,fontSize:12,lineHeight:16},
   routineNext:{fontSize:13,lineHeight:18,color:P.ink,fontWeight:'600'},
   statusBar:{flexDirection:'row',alignItems:'flex-start',gap:6,paddingHorizontal:3,paddingVertical:2},
   statusLinked:{},
