@@ -14,6 +14,7 @@ import {
 import { availableCalendars, addRoutineToCalendar, downloadRoutine, type CalendarOption } from './src/calendar';
 import { AGENDA_VIEWS, SUNDAY_FIRST, localDay, occurrencesOn, shiftPeriod, type AgendaView } from './src/agenda';
 import { AgendaPanel, CalendarCount, PeriodNavigation } from './src/AgendaPanel';
+import {RoutineActions} from './src/RoutineActions';
 import { CompletionButton, ProgressPanel } from './src/ProgressPanel';
 import { TRACKING_KEY, emptyTracking, decodeTracking, ensureTrackingAnchors, effectiveRoutine, isComplete,
   setCompletion, removeRoutineHistory, reviseRoutine, monthlyStats, type TrackingState } from './src/tracking';
@@ -125,8 +126,6 @@ export default function App() {
   const [formOpen,setFormOpen]=useState(false);
   const [editingId,setEditingId]=useState('');
   const [latestId,setLatestId]=useState('');
-  const [detailsFor,setDetailsFor]=useState('');
-  const [instructionsFor,setInstructionsFor]=useState('');
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -135,7 +134,6 @@ export default function App() {
   const [formNotice,setFormNotice]=useState('');
   const [calendars,setCalendars]=useState<CalendarOption[]>([]);
   const [selected,setSelected]=useState<CalendarOption|null>(null);
-  const [removeId,setRemoveId]=useState('');
   const [now,setNow]=useState(()=>new Date());
   const [focusedAction,setFocusedAction]=useState('');
   const [mainTab,setMainTab]=useState<MainTab>('agenda');
@@ -310,7 +308,7 @@ export default function App() {
         if(!previous||!trackingReady)throw new Error('Não foi possível carregar a rotina para edição.');
         const revised=reviseRoutine(previous,effectiveDraft,tracking,new Date());
         await persist(saved.map(item=>item.id===editingId?revised:item));
-        setLatestId(revised.id);setDetailsFor('');setRemoveId('');setNotice(revised===previous?'Nenhuma alteração na rotina.':'Rotina atualizada. Seu histórico permanece.'+(revised.calendarUpdateNeeded?' Atualize ou remova a série anterior na agenda antes de importar novamente.':''));
+        setLatestId(revised.id);setNotice(revised===previous?'Nenhuma alteração na rotina.':'Rotina atualizada. Seu histórico permanece.'+(revised.calendarUpdateNeeded?' Atualize ou remova a série anterior na agenda antes de importar novamente.':''));
         dismissEditorKeyboard();setFormOpen(false);setEditingId('');return;
       }
       if(Platform.OS!=='web'&&!selected){
@@ -331,7 +329,7 @@ export default function App() {
         catch{setSaved([completed,...saved]);setLatestId(completed.id);dismissEditorKeyboard();setFormOpen(false);setNotice('Evento criado na agenda, mas o registro local não pôde ser salvo. Evite criar novamente.');return;}
         setNotice('Rotina adicionada à agenda '+selected!.label+'.');
       }
-      setLatestId(completed.id);setRemoveId('');dismissEditorKeyboard();setFormOpen(false);
+      setLatestId(completed.id);dismissEditorKeyboard();setFormOpen(false);
     }catch(e){setFormError(e instanceof Error?e.message:'Não foi possível adicionar a rotina.');}
     finally{lock.current=false;setBusy(false);}
   }
@@ -364,7 +362,7 @@ export default function App() {
         }
         throw error;
       }
-      setSaved(nextSaved);setTracking(nextTracking);setRemoveId('');setDetailsFor('');setInstructionsFor('');
+      setSaved(nextSaved);setTracking(nextTracking);
       setNotice((keepHistory?'Rotina removida com histórico mantido.':'Rotina e histórico local removidos.')+' Se já importada, exclua a série também na sua agenda.');
     }catch{setError('Não foi possível remover o registro. Confira novamente antes de tentar.');}
     finally{trackingLock.current=false;setTrackingBusy(false);}
@@ -375,7 +373,7 @@ export default function App() {
     try{
       downloadRoutine(r);
       if(!r.exported)await persist(saved.map(item=>item.id===r.id?{...item,exported:true}:item));
-      setDetailsFor(r.id);setInstructionsFor(r.id);
+
       setNotice((r.calendarUpdateNeeded?'Confira e remova ou atualize a série anterior antes de importar. ':'')+'Arquivo preparado. A importação e o lembrete ainda precisam ser confirmados na agenda.');
     }catch{setError('Não foi possível preparar o arquivo. Tente novamente.');}
     finally{lock.current=false;}
@@ -404,11 +402,16 @@ export default function App() {
     const digits=value.replace(/[^0-9]/g,'').slice(0,4);return digits.length>2?digits.slice(0,2)+':'+digits.slice(2):digits;
   };
 
+  function renderOptions(id:string,displayTitle:string){
+    const current=saved.find(item=>item.id===id);
+    return current?<RoutineActions routine={current} displayTitle={displayTitle} now={now} disabled={!trackingReady||trackingBusy}
+      onEdit={()=>openEdit(id)} onExport={()=>exportRoutine(current)} onRemove={keep=>removeLocal(id,keep)}/>:null;
+  }
+
   function renderRoutine(r:Saved){
     const current=saved.find(item=>item.id===r.id)??r;
     const next=nextFor(current), occurrence=todayIds.has(r.id)?occurrencesOn([current],now,now)[0]:undefined;
     const end=occurrence?.end??(next?endAt(next,current.duration):undefined);
-    const expanded=detailsFor===r.id;
     const latest=r.id===latestId;
     return <View key={r.id} testID={"routine-card-"+r.id} style={[s.routine,latest&&s.routineLatest]}>
       <View style={s.routineSummary}>
@@ -432,35 +435,8 @@ export default function App() {
         </Text>
       </View>
       {current.calendarUpdateNeeded&&<Text style={s.helper}>Antes de importar novamente, atualize ou remova a série antiga da agenda.</Text>}
-      <View style={s.detailRow}>
-        {Platform.OS==='web'&&<Button label={current.calendarUpdateNeeded?'Baixar .ics atualizado':current.exported?'Baixar .ics':'Adicionar à agenda (.ics)'}
-          accessibleLabel={current.calendarUpdateNeeded?'Baixar .ics atualizado':current.exported?'Baixar .ics novamente':'Adicionar à minha agenda (.ics)'}
-          secondary onPress={()=>exportRoutine(current)} style={s.exportButton}/>}
-        <Pressable accessibilityRole="button" accessibilityLabel={(expanded?'Ocultar detalhes de ':'Detalhes e opções de ')+r.title}
-          accessibilityState={{expanded}} {...(Platform.OS==='web'?{'aria-expanded':expanded}:{})} onPress={()=>{setDetailsFor(expanded?'':r.id);setRemoveId('');}}
-          onFocus={()=>setFocusedAction('details-'+r.id)} onBlur={()=>setFocusedAction('')}
-          style={({pressed})=>[s.textButton,focusedAction==='details-'+r.id&&s.textFocused,pressed&&s.pressed]}>
-          <Text style={s.textButtonLabel}>{expanded?'Ocultar':'Detalhes'} {expanded?'⌃':'⌄'}</Text>
-        </Pressable>
-      </View>
-      {expanded&&<View style={s.detailsArea}>
-        <Text style={s.helper}>{r.reminder===0?'Lembrete na hora':'Lembrete '+r.reminder+' min antes.'}</Text>
-        {next&&<Text style={s.helper}>Próxima vez: {cap(shortDate(next))} · {formatTime(next)}</Text>}
-        {Platform.OS==='web'&&<>
-          <Chip label={instructionsFor===r.id?'Ocultar instruções':'Como importar'} onPress={()=>setInstructionsFor(instructionsFor===r.id?'':r.id)}/>
-          {instructionsFor===r.id&&<View style={s.preview}><Text style={s.helper}>No Google Calendar (computador), abra Configurações → Importar e exportar e selecione o arquivo. No Apple Calendar (Mac), use Arquivo → Importar. Confira dias, horário e lembrete. A importação não é automática.</Text></View>}
-        </>}
-        {current.calendarUpdateNeeded&&<Text style={s.helper}>A série externa não foi alterada. Atualize-a ou remova-a manualmente na sua agenda.</Text>}
-        <Chip label="Editar rotina" disabled={!trackingReady||trackingBusy} onPress={()=>openEdit(r.id)}/>
-        <Chip label="Remover do RhythmWay" onPress={()=>setRemoveId(r.id)}/>
-        {removeId===r.id&&<View style={s.removePrompt}>
-          <Text style={s.helper}>Isso não exclui eventos já criados na sua agenda.</Text>
-          <Text style={s.helper}>Manter histórico conserva previsões anteriores e a conclusão de hoje, se registrada. Apagar histórico remove também os registros locais desta rotina.</Text>
-          <Chip label="Remover e manter histórico" disabled={trackingBusy||!trackingReady} onPress={()=>removeLocal(r.id,true)}/>
-          <Chip label="Remover e apagar histórico" disabled={trackingBusy||!trackingReady} onPress={()=>removeLocal(r.id,false)}/>
-          <Chip label="Cancelar remoção" onPress={()=>setRemoveId('')}/>
-        </View>}
-      </View>}
+      {renderOptions(current.id,r.title)}
+
     </View>;
   }
 
@@ -492,9 +468,9 @@ export default function App() {
     {error!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{error}</Text></View>}
     {trackingError!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{trackingError}</Text></View>}
     {!ready?<View style={s.loading}><ActivityIndicator color={P.green}/><Text style={s.helper}>Carregando suas rotinas...</Text></View>
-            :mainTab==='progress'?(stats?<ProgressPanel stats={stats} routines={saved}/>:<View style={s.loading}><Text style={s.helper}>Acompanhamento local indisponível.</Text></View>)
+            :mainTab==='progress'?(stats?<ProgressPanel stats={stats} routines={saved} tracking={tracking} month={progressAnchor} now={now}/>:<View style={s.loading}><Text style={s.helper}>Acompanhamento local indisponível.</Text></View>)
       :agendaView!=='list'?<AgendaPanel view={agendaView} anchor={agendaAnchor} today={now} routines={projectedRoutines} onSelectDate={setAgendaAnchor} narrow={width<340}
-        tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={toggleCompletion} onEdit={id=>openEdit(id)} onRemove={id=>{setAgendaView('list');setDetailsFor(id);setRemoveId(id);setNotice('Confirme a exclusão na rotina selecionada.');if(Platform.OS==='web')setTimeout(()=>document.querySelector('[data-testid='+JSON.stringify('routine-card-'+id)+']')?.scrollIntoView({block:'start'}),60);}}/>
+        tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={toggleCompletion} renderOptions={renderOptions}/>
       :saved.length===0?<View style={[s.emptyCenter,wide&&s.emptyCenterDesktop]} testID="empty-state"><View style={[s.empty,compactHeight&&s.emptyCompact,wide&&s.emptyDesktop]}>
         {(!compactHeight||wide)&&<View style={s.emptyVisual}><ProgressMark inverse/></View>}
         <Text accessibilityRole="header" style={s.emptyTitle}>Seu primeiro passo começa aqui.</Text>
@@ -584,7 +560,7 @@ export default function App() {
       {!wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={s.createButton}/>}
       <View style={s.footer}>
         <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
-        <Text style={s.footerText}>RHYTHMWAY · V0.10</Text>
+        <Text style={s.footerText}>RHYTHMWAY · V0.11</Text>
         {wide&&<Text style={s.footerCaption}>Tempo para o que importa.</Text>}
       </View>
     </View>
@@ -677,10 +653,10 @@ const s=StyleSheet.create({
   tag:{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:P.white,borderColor:P.line,borderWidth:1,borderRadius:30,paddingHorizontal:14,paddingVertical:10},
   tagDot:{width:8,height:8,borderRadius:4,backgroundColor:P.teal},
   tagText:{color:P.green,fontSize:10,fontWeight:'800',letterSpacing:1.2},
-  mainNav:{flexDirection:'row',gap:6},
+  mainNav:{flexDirection:'row',gap:4,borderRadius:28,backgroundColor:'#E2EBED',padding:3},
   mainNavWide:{width:270,marginBottom:12},
   mainNavMobile:{width:'100%'},
-  mainNavButton:{flex:1,minHeight:48,borderRadius:12,borderWidth:1,borderColor:P.outline,backgroundColor:P.white,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,paddingHorizontal:8},
+  mainNavButton:{flex:1,minHeight:48,borderRadius:26,borderWidth:2,borderColor:'transparent',backgroundColor:'transparent',flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,paddingHorizontal:8},
   mainNavSelected:{backgroundColor:P.ink,borderColor:P.ink},
   mainNavFocus:{borderWidth:2,borderColor:P.green},
   mainNavLabel:{fontSize:14,fontWeight:'800'},
@@ -693,7 +669,7 @@ const s=StyleSheet.create({
   navChart:{height:19,width:19,flexDirection:'row',alignItems:'flex-end',gap:3},
   navChartBar:{width:4,borderRadius:1.5},
   intro:{marginTop:12,marginBottom:10,gap:10},
-  introCompact:{marginTop:8,marginBottom:8,gap:4},
+  introCompact:{marginTop:7,marginBottom:5,gap:4},
   introWide:{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',marginTop:20,marginBottom:12},
   introCopy:{flex:1,minWidth:0},
   eyebrow:{color:P.green,fontSize:12,fontWeight:'800',letterSpacing:.6},
@@ -701,7 +677,7 @@ const s=StyleSheet.create({
   headlineCompact:{fontSize:25,lineHeight:30},
   headlineWide:{fontSize:37,lineHeight:43,letterSpacing:-1.6},
   introText:{color:P.muted,fontSize:14,lineHeight:20,marginTop:3},
-  createButton:{minHeight:54},
+  createButton:{minHeight:54,borderRadius:28},
   createButtonWide:{minWidth:180,paddingHorizontal:24},
   layout:{gap:20},
   layoutFixed:{flex:1,minHeight:0},
@@ -715,13 +691,13 @@ const s=StyleSheet.create({
   listHeading:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6,marginBottom:2},
   title:{color:P.ink,fontSize:21,fontWeight:'800',letterSpacing:-.6,flexShrink:1},
   headerActions:{flexDirection:'row',alignItems:'center',gap:6,marginLeft:'auto'},
-  viewToggle:{minHeight:48,borderWidth:1,borderColor:P.outline,borderRadius:10,backgroundColor:P.white,paddingHorizontal:10,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7},
+  viewToggle:{minHeight:48,borderWidth:2,borderColor:'transparent',borderRadius:24,backgroundColor:P.soft,paddingHorizontal:10,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7},
   viewToggleText:{fontSize:13,fontWeight:'800',color:P.green},
   toggleChevron:{width:7,height:7,borderBottomWidth:1.5,borderRightWidth:1.5,borderColor:P.green,transform:[{rotate:'45deg'}],marginBottom:4},
   toggleChevronOpen:{transform:[{rotate:'225deg'}],marginBottom:0},
   viewMenu:{gap:2,padding:4,borderWidth:1,borderColor:P.line,borderRadius:12,backgroundColor:P.white},
   viewChoice:{flexDirection:'row',alignItems:'center',minHeight:48,gap:11,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:'transparent'},
-  viewChoiceSelected:{backgroundColor:P.soft,borderColor:P.green},
+  viewChoiceSelected:{backgroundColor:P.soft},
   viewChoiceText:{flex:1,fontSize:15,fontWeight:'700',color:P.ink},
   viewChoiceCheck:{width:8,height:13,borderRightWidth:2,borderBottomWidth:2,borderColor:P.green,transform:[{rotate:'45deg'}],marginRight:5},
   viewIcon:{height:20,width:20,justifyContent:'center',alignItems:'center',flexShrink:0,gap:3},

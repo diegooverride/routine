@@ -43,14 +43,13 @@ export function PeriodNavigation({view,anchor,onPrevious,onNext,onToday,currentL
   </View>;
 }
 
-type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void;onEdit:(id:string)=>void;onRemove:(id:string)=>void};
-function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle,onEdit,onRemove}:{item:Occurrence}&CompletionProps){
-  const [options,setOptions]=useState(false);
+type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void;renderOptions:(id:string,title:string)=>React.ReactNode};
+function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle,renderOptions}:{item:Occurrence}&CompletionProps){
   const {fontScale}=useWindowDimensions();
   const checkable=trackingReady&&localDateKey(item.start)<=localDateKey(today);
   const complete=isComplete(tracking,item.routine.id,localDateKey(item.start));
   const offset=civilDayOffset(item.start,item.end);
-  return <View style={s.occurrence} testID="agenda-occurrence">
+  return <View style={s.occurrence} testID="agenda-occurrence"><View style={s.occSummary}>
     <View style={[s.occTime,fontScale>1.2&&{width:Math.ceil(92*fontScale)}]}><Text testID="agenda-start-time" numberOfLines={1} style={s.startTime}>{time(item.start)}</Text>
       <Text testID="agenda-end-time" numberOfLines={1} style={s.endTime}>até {time(item.end)}</Text>{offset>0&&<Text style={s.endTime}>+{offset} {offset===1?'dia':'dias'}</Text>}
     </View>
@@ -58,18 +57,14 @@ function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle
       <Text accessibilityRole="header" style={s.occTitle}>{item.routine.title}</Text>
       <Text style={s.occDetails}>{item.routine.duration} min · {item.routine.reminder===0?'lembrete na hora':'lembrete '+item.routine.reminder+' min antes'}</Text>
       {!checkable&&<View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>{complete?'Concluída':'Prevista'}</Text></View>}
-      <Pressable accessibilityRole="button" accessibilityLabel={'Opções de '+item.routine.title} accessibilityState={{expanded:options}}
-        onPress={()=>setOptions(v=>!v)} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>{options?'Ocultar opções':'Opções ···'}</Text></Pressable>
-      {options&&<View style={s.occActions}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Editar rotina (todas as próximas ocorrências)" onPress={()=>{setOptions(false);onEdit(item.routine.id);}} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>Editar rotina</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Excluir rotina" onPress={()=>{setOptions(false);onRemove(item.routine.id);}} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>Excluir rotina</Text></Pressable>
-      </View>}
+
     </View>
     {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
+    </View>{renderOptions(item.routine.id,item.routine.title)}
   </View>;
 }
 
-function DayGroup({date,today,items,tracking,trackingReady,trackingBusy,onToggle,onEdit,onRemove}:{date:Date;items:Occurrence[]}&CompletionProps){
+function DayGroup({date,today,items,tracking,trackingReady,trackingBusy,onToggle,renderOptions}:{date:Date;items:Occurrence[]}&CompletionProps){
   const isToday=localDateKey(date)===localDateKey(today);
   const past=localDateKey(date)<localDateKey(today);
   return <View style={s.dayGroup} testID="agenda-day">
@@ -78,7 +73,7 @@ function DayGroup({date,today,items,tracking,trackingReady,trackingBusy,onToggle
       <Text accessibilityRole="header" style={s.dayTitle}>{dayHeading(date)}{isToday?' · Hoje':''}</Text>
       <Text style={s.dayCount}>{items.length} {items.length===1?'atividade':'atividades'}</Text>
     </View>
-    {items.length?items.map(item=><OccurrenceCard key={item.key} item={item} today={today} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove}/>)
+    {items.length?items.map(item=><OccurrenceCard key={item.key} item={item} today={today} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} renderOptions={renderOptions}/>)
       :<View style={s.emptyDay}><Text style={s.emptyDayText}>{past?'Sem projeções registradas nesta data.':'Nenhuma rotina prevista neste dia.'}</Text></View>}
   </View>;
 }
@@ -98,7 +93,7 @@ function MonthCell({date,anchor,today,count,onPress}:{date:Date;anchor:Date;toda
   </Pressable>;
 }
 
-export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,tracking,trackingReady,trackingBusy,onToggle,onEdit,onRemove}:{
+export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,tracking,trackingReady,trackingBusy,onToggle,renderOptions}:{
   view:TemporalView;anchor:Date;routines:Routine[];onSelectDate:(date:Date)=>void;narrow:boolean;
 }&CompletionProps){
   const dates=periodDays(view,anchor);
@@ -119,9 +114,9 @@ export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,trac
     </View>
     {month&&<>{narrow?<ScrollView horizontal showsHorizontalScrollIndicator>{grid}</ScrollView>:grid}</>}
     {routines.length===0?<View style={s.noRoutines}><Text style={s.noRoutinesTitle}>Nenhuma rotina cadastrada.</Text><Text style={s.summaryText}>Use Nova rotina para reservar seu primeiro horário.</Text></View>:month
-      ?<View style={s.selectedDay} accessibilityLiveRegion="polite"><DayGroup date={anchor} today={today} items={selectedItems} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove}/></View>
-      :days.map(({date,items})=><DayGroup key={localDateKey(date)} date={date} today={today} items={items} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove}/>)}
-    <Text style={s.disclaimer}>Projeções das suas regras locais; conclusões são registradas manualmente. Não confirmamos importação na agenda. Editar e excluir afetam as próximas ocorrências da rotina.</Text>
+      ?<View style={s.selectedDay} accessibilityLiveRegion="polite"><DayGroup date={anchor} today={today} items={selectedItems} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} renderOptions={renderOptions}/></View>
+      :days.map(({date,items})=><DayGroup key={localDateKey(date)} date={date} today={today} items={items} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle} renderOptions={renderOptions}/>)}
+    <Text style={s.disclaimer}>Projeções das suas regras locais; conclusões são registradas manualmente. Não confirmamos importação na agenda. As opções gerenciam a rotina inteira e sua agenda externa permanece independente.</Text>
   </View>;
 }
 
@@ -135,7 +130,7 @@ const s=StyleSheet.create({
   calendarDots:{flexDirection:'row',gap:1.5,alignItems:'center',justifyContent:'center',marginTop:3},
   calendarDot:{width:2.5,height:2.5,backgroundColor:P.green,borderRadius:1},
   nav:{flexDirection:'row',alignItems:'center',gap:5,marginBottom:5},
-  navButton:{minWidth:44,minHeight:48,borderWidth:1,borderColor:P.outline,borderRadius:10,backgroundColor:P.white,alignItems:'center',justifyContent:'center',paddingHorizontal:8},
+  navButton:{minWidth:44,minHeight:48,borderWidth:2,borderColor:'transparent',borderRadius:24,backgroundColor:P.soft,alignItems:'center',justifyContent:'center',paddingHorizontal:8},
   navText:{color:P.green,fontSize:13,fontWeight:'800'},
   navArrow:{fontSize:25,lineHeight:30},
   focus:{borderColor:P.ink},
@@ -153,7 +148,8 @@ const s=StyleSheet.create({
   dayCount:{fontSize:12,color:P.muted},
   emptyDay:{borderWidth:1,borderColor:P.line,borderRadius:11,paddingHorizontal:11,paddingVertical:10,backgroundColor:P.white},
   emptyDayText:{fontSize:13,lineHeight:18,color:P.muted},
-  occurrence:{flexDirection:'row',alignItems:'flex-start',gap:8,flexWrap:'wrap',borderWidth:1,borderColor:P.line,borderRadius:14,padding:12,backgroundColor:P.white},
+  occurrence:{gap:4,borderWidth:1,borderColor:P.line,borderRadius:14,padding:12,backgroundColor:P.white},
+  occSummary:{flexDirection:'row',alignItems:'flex-start',gap:8,flexWrap:'wrap'},
   occTime:{width:92,minWidth:92,flexShrink:0,borderRightWidth:1,borderColor:P.line,paddingRight:7,gap:4},
   startTime:{fontSize:22,flexShrink:0,color:P.ink,fontWeight:'800',letterSpacing:-.4,fontVariant:['tabular-nums']},
   endTime:{fontSize:12,flexShrink:0,lineHeight:17,color:P.muted,fontVariant:['tabular-nums']},

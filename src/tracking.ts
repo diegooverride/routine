@@ -102,12 +102,11 @@ export type MonthlyStats={
   plannedRoutines:number;planned:number;completed:number;open:number;unrecorded:number;future:number;
   due:number;successRate:number|null;archivedRoutines:number;
 };
-export function monthlyStats(routines:readonly Routine[],state:TrackingState,month:Date,now:Date):MonthlyStats{
+function rangeStats(routines:readonly Routine[],state:TrackingState,first:Date,length:number,now:Date):MonthlyStats{
   const activeIds=new Set(routines.map(r=>r.id));
   const active=routines.map(r=>({routine:effectiveRoutine(r,state,now),archived:false as const,endsOn:undefined}));
   const archived=state.archives.filter(a=>!activeIds.has(a.routine.id)).map(a=>({...a,archived:true as const}));
   const records=[...active,...archived];
-  const first=monthStart(month), length=new Date(first.getFullYear(),first.getMonth()+1,0,12).getDate();
   const today=localDateKey(now),plannedIds=new Set<string>(),archiveIds=new Set<string>();
   let planned=0,completed=0,open=0,unrecorded=0,future=0;
   for(let i=0;i<length;i++){
@@ -127,6 +126,30 @@ export function monthlyStats(routines:readonly Routine[],state:TrackingState,mon
   }
   const due=completed+open+unrecorded;
   return {plannedRoutines:plannedIds.size,planned,completed,open,unrecorded,future,due,successRate:due?Math.round(completed/due*100):null,archivedRoutines:archiveIds.size};
+}
+export function monthlyStats(routines:readonly Routine[],state:TrackingState,month:Date,now:Date):MonthlyStats{
+  const first=monthStart(month),length=new Date(first.getFullYear(),first.getMonth()+1,0,12).getDate();
+  return rangeStats(routines,state,first,length,now);
+}
+export type WeeklyProgress={start:string;end:string;label:string;partial:boolean;stats:MonthlyStats};
+export type MonthlyTrend={month:string;label:string;partial:boolean;stats:MonthlyStats};
+export function weeklyProgress(routines:readonly Routine[],state:TrackingState,month:Date,now:Date):WeeklyProgress[]{
+  const first=monthStart(month),length=new Date(first.getFullYear(),first.getMonth()+1,0,12).getDate(),weeks:WeeklyProgress[]=[];
+  const nowKey=localDateKey(now);
+  for(let i=0;i<length;){
+    const start=addLocalDays(first,i),count=Math.min(7-start.getDay(),length-i),end=addLocalDays(start,count-1);
+    const startKey=localDateKey(start),endKey=localDateKey(end);
+    weeks.push({start:startKey,end:endKey,label:String(start.getDate()).padStart(2,'0')+'–'+String(end.getDate()).padStart(2,'0'),
+      partial:startKey<=nowKey&&endKey>=nowKey,stats:rangeStats(routines,state,start,count,now)});
+    i+=count;
+  }
+  return weeks;
+}
+export function monthlyTrend(routines:readonly Routine[],state:TrackingState,month:Date,now:Date):MonthlyTrend[]{
+  return [-2,-1,0].map(offset=>{
+    const d=new Date(month.getFullYear(),month.getMonth()+offset,1,12),key=localDateKey(d).slice(0,7),current=localDateKey(now).slice(0,7);
+    return {month:key,label:d.toLocaleDateString('pt-BR',{month:'short',year:'2-digit'}),partial:key===current,stats:monthlyStats(routines,state,d,now)};
+  });
 }
 /** Conservative exact-match categories stay entirely on device, never in provider payloads. */
 export function progressTip(stats:MonthlyStats,routines:readonly Routine[]=[]):string{

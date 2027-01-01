@@ -23,6 +23,7 @@ test('cria rotina recorrente, exporta sem duplicar e exibe status real', async({
   await press('Salvar rotina');
   await expect(page.getByText('Salva no aparelho · falta adicionar à agenda')).toBeVisible();
   await expect(page.getByRole('button',{name:'+ Nova rotina'})).toBeVisible();
+  await press('Opções de Ler um livro');
   const [download]=await Promise.all([page.waitForEvent('download'),press('Adicionar à minha agenda (.ics)')]);
   expect(download.suggestedFilename()).toBe('rotina-ler-um-livro.ics');
   const contents=await readFile((await download.path())!,'utf8');
@@ -75,6 +76,7 @@ test('sugestões editáveis, duração personalizada e cancelamento seguro', asy
   await page.reload();
   await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
   await expect(page.getByText('Todos os dias · 25 min')).toBeVisible();
+  await press('Opções de Praticar Duolingo');
   const [download]=await Promise.all([page.waitForEvent('download'),press('Adicionar à minha agenda (.ics)')]);
   const contents=await readFile((await download.path())!,'utf8');
   expect(contents).toMatch(/DTSTART:\d{8}T190000/);
@@ -97,8 +99,10 @@ test('preserva registros anteriores e mantém todas as rotinas visíveis', async
   await expect(page.getByRole('heading',{name:'Rotina anterior hoje',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toBeVisible();
   await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
+  await press('Opções de Rotina anterior hoje');
   await expect(page.getByRole('button',{name:'Baixar .ics novamente',exact:true})).toBeVisible();
-  await press('Detalhes e opções de Rotina anterior depois');
+  await press('Opções de Rotina anterior hoje');
+  await press('Opções de Rotina anterior depois');
   await press('Remover do RhythmWay');
   await press('Cancelar remoção');
   await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toBeVisible();
@@ -149,7 +153,7 @@ test('painel vazio cabe em uma tela e apenas a lista longa rola',async({page},in
     expect(after.footer).toBeCloseTo(start.footer!,0);
     expect(after.pageY).toBe(0);
     expect(after.doc).toBeLessThanOrEqual(after.viewport+1);
-    const last=await page.getByRole('button',{name:'Detalhes e opções de Rotina 12',exact:true}).boundingBox();
+    const last=await page.getByRole('button',{name:'Opções de Rotina 12',exact:true}).boundingBox();
     const box=await panel.boundingBox();
     expect(last!.y).toBeGreaterThanOrEqual(box!.y-1);
     expect(last!.y+last!.height).toBeLessThanOrEqual(box!.y+box!.height+1);
@@ -267,6 +271,7 @@ test('repetição mantém três ações na linha e sete dias de domingo a sábad
   await page.getByRole('button',{name:'Salvar rotina',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Fim de semana',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('rotinas:v1')!)[0].startsOn)).toBe('2027-01-02');
+  await page.getByRole('button',{name:'Opções de Fim de semana',exact:true}).click();
   const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Adicionar à minha agenda (.ics)',exact:true}).click()]);
   const content=await readFile((await download.path())!,'utf8');
   expect(content).toContain('RRULE:FREQ=WEEKLY;BYDAY=SA,SU');
@@ -307,14 +312,14 @@ test('check-ins locais são reversíveis, persistem e alimentam progresso mensal
   await page.getByRole('button',{name:'Próximo período',exact:true}).click();await metric('future','56');await metric('rate','—');
   await page.getByRole('button',{name:'Ir para este mês',exact:true}).click();
   await choose('Lista');
-  await page.getByRole('button',{name:'Detalhes e opções de Leitura diária',exact:true}).click();
+  await page.getByRole('button',{name:'Opções de Leitura diária',exact:true}).click();
   await page.getByRole('button',{name:'Remover do RhythmWay',exact:true}).click();
   await page.getByRole('button',{name:'Remover e manter histórico',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Leitura diária',exact:true})).toHaveCount(0);
   await choose('Progresso');await metric('planned','34');await metric('completed','2');await metric('unrecorded','3');
   await expect(page.getByText(/histórico de 1 rotina removida está incluído/)).toBeVisible();
   await choose('Lista');await todayLate.click();await expect(todayLate).toHaveAttribute('aria-pressed','true');
-  await page.getByRole('button',{name:'Detalhes e opções de Estudo noturno',exact:true}).click();
+  await page.getByRole('button',{name:'Opções de Estudo noturno',exact:true}).click();
   await page.getByRole('button',{name:'Remover do RhythmWay',exact:true}).click();
   await page.getByRole('button',{name:'Remover e apagar histórico',exact:true}).click();
   await expect(page.getByTestId('empty-state')).toBeVisible();
@@ -392,7 +397,7 @@ test('editar rotina mantém histórico, identidade, aviso externo e novas ocorr�
   await page.reload();
   const completion=page.getByTestId('completion-editme-2027-01-03');
   await completion.click();
-  const details=()=>page.getByRole('button',{name:'Detalhes e opções de Leitura anterior',exact:true});
+  const details=()=>page.getByRole('button',{name:'Opções de Leitura anterior',exact:true});
   await details().click();await page.getByRole('button',{name:'Editar rotina',exact:true}).click();
   const editor=page.getByRole('dialog',{name:'Editar rotina'}),title=page.getByRole('textbox',{name:'Atividade'});
   await expect(editor).toBeVisible();await expect(title).toHaveValue('Leitura anterior');
@@ -422,14 +427,13 @@ test('editar rotina mantém histórico, identidade, aviso externo e novas ocorr�
   await page.getByRole('button',{name:'Próximo período',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Leitura revisada',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Opções de Leitura revisada',exact:true}).click();
-  await page.getByRole('button',{name:'Editar rotina (todas as próximas ocorrências)',exact:true}).click();
+  await page.getByRole('button',{name:'Editar rotina',exact:true}).click();
   await expect(title).toHaveValue('Leitura revisada');
   await expect(page.getByRole('textbox',{name:'Duração personalizada (minutos)'})).toHaveValue('25');
   await page.getByRole('button',{name:'Cancelar edição'}).click();
-  await page.getByRole('button',{name:'Opções de Leitura revisada',exact:true}).click();
-  await page.getByRole('button',{name:'Excluir rotina',exact:true}).click();
+  await page.getByRole('button',{name:'Remover do RhythmWay',exact:true}).click();
   await page.getByRole('button',{name:'Remover e manter histórico',exact:true}).click();
-  await expect(page.getByTestId('empty-state')).toBeVisible();
+  await expect(page.getByText('Nenhuma rotina cadastrada.',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Progresso',exact:true}).click();
   await expect(page.getByTestId('progress-planned')).toHaveText('3');
   await expect(page.getByTestId('progress-completed')).toHaveText('1');
@@ -470,4 +474,34 @@ test('ícones no menu vertical, horário inteiro e check quadrado no canto',asyn
     await page.getByRole('button',{name:'Próximo período',exact:true}).click();await expect(page.locator('[data-testid^="completion-"]')).toHaveCount(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
   }
+});
+
+test('menu unificado e gráficos reais nas cinco visualizações',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-03T15:00:00Z'));
+  if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
+  await page.goto('/');
+  await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([{id:'shared',title:'Leitura diária',days:[0,1,2,3,4,5,6],time:'08:20',duration:25,reminder:5,startsOn:'2027-01-01'}])));
+  await page.reload();
+  await page.getByTestId('completion-shared-2027-01-03').click();
+  const trigger=page.getByRole('button',{name:'Opções de Leitura diária',exact:true});
+  const labels=['Editar rotina','Adicionar à minha agenda (.ics)','Como importar','Remover do RhythmWay'];
+  for(const mode of ['Lista','Dia','3 dias','Semana','Mês']){
+    if(mode!=='Lista'){await page.getByTestId('routine-view-toggle').click();await page.getByTestId('routine-view-options').getByRole('button',{name:mode,exact:true}).click();}
+    await trigger.first().click();
+    const options=page.getByTestId('routine-options-shared').first();
+    for(const label of labels)await expect(options.getByRole('button',{name:label,exact:true})).toBeVisible();
+    await expect(options.getByText('Lembrete: 5 min antes',{exact:true})).toBeVisible();
+    await expect(options.getByText(/Próxima ocorrência:/)).toBeVisible();
+    expect(await options.getByRole('button').count()).toBe(labels.length);
+    await trigger.first().click();
+  }
+  await page.getByRole('button',{name:'Progresso',exact:true}).click();
+  await expect(page.getByTestId('progress-completed')).toHaveText('1');
+  const weeks=page.getByTestId('weekly-progress-chart'),trend=page.getByTestId('monthly-trend-chart');
+  await expect(weeks).toContainText('01–02');await expect(weeks).toContainText('03–09 · parcial');
+  await expect(weeks.getByTestId('week-2027-01-03')).toContainText('1/1 feitas');
+  await expect(trend.getByTestId('trend-2026-12')).toContainText('—');
+  await expect(trend.getByTestId('trend-2027-01')).toContainText('33%');
+  await expect(trend.getByTestId('trend-2027-01')).toContainText('1 de 3 ocorrências até agora');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth+1));
 });

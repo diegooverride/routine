@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {occurrencesOn} from '../src/agenda.ts';
 import {makeIcs,nextRoutineStart} from '../src/routines.ts';
-import {emptyTracking,decodeTracking,ensureTrackingAnchors,effectiveRoutine,isComplete,canComplete,setCompletion,removeRoutineHistory,monthlyStats,progressTip,reviseRoutine} from '../src/tracking.ts';
+import {emptyTracking,decodeTracking,ensureTrackingAnchors,effectiveRoutine,isComplete,canComplete,setCompletion,removeRoutineHistory,monthlyStats,progressTip,reviseRoutine,weeklyProgress,monthlyTrend} from '../src/tracking.ts';
 const day=(y,m,d,h=12,min=0)=>new Date(y,m-1,d,h,min);
 const daily={id:'daily',title:'Ler',days:[0,1,2,3,4,5,6],time:'08:00',duration:30,reminder:5,startsOn:'2027-01-01'};
 const late={...daily,id:'late',title:'Estudar',time:'22:30',duration:120};
@@ -122,4 +122,32 @@ test('dicas contextuais só reconhecem títulos simples e não inferem categoria
   assert.match(progressTip(stats,[{...daily,title:'Ler um livro'}]),/páginas/);
   assert.match(progressTip(stats,[{...daily,title:'Duolingo'}]),/idioma/);
   assert.equal(progressTip(stats,[{...daily,title:'Leitura sobre medicação'}]),progressTip(stats));
+});
+
+test('gráficos semanais somam exatamente os totais mensais e não tratam futuro como falha',()=>{
+  const now=day(2027,1,3,10),state=setCompletion(emptyTracking(),daily,now,true,now);
+  const revised=reviseRoutine(daily,{...daily,title:'Ler depois',days:[1,3,5]},state,now);
+  const weeks=weeklyProgress([revised,late],state,now,now),month=monthlyStats([revised,late],state,now,now);
+  assert.equal(weeks[0].label,'01–02');assert.equal(weeks[1].label,'03–09');assert.equal(weeks[1].partial,true);
+  for(const field of ['planned','due','completed','open','unrecorded','future'])assert.equal(weeks.reduce((sum,w)=>sum+w.stats[field],0),month[field]);
+  assert.ok(weeks.slice(2).every(w=>w.stats.due===0&&w.stats.successRate===null));
+  const trend=monthlyTrend([revised,late],state,now,now);
+  assert.deepEqual(trend.map(t=>t.month),['2026-11','2026-12','2027-01']);
+  assert.equal(trend[0].stats.successRate,null);assert.equal(trend[1].stats.successRate,null);
+  assert.deepEqual(trend[2].stats,month);assert.equal(trend[2].partial,true);
+  const archived=removeRoutineHistory(state,revised,true,now);
+  const history=weeklyProgress([],archived,now,now);
+  assert.equal(history.reduce((n,w)=>n+w.stats.completed,0),1);
+  assert.equal(history.reduce((n,w)=>n+w.stats.planned,0),3);
+});
+test('gráficos respeitam fevereiro bissexto, legado, dias overnight e meses sem dados',()=>{
+  const leap=day(2024,2,29),state=emptyTracking(),routine={...daily,startsOn:'2024-02-01'};
+  const weeks=weeklyProgress([routine],state,leap,leap);
+  assert.equal(weeks.at(-1).end,'2024-02-29');assert.equal(weeks.reduce((n,w)=>n+w.stats.planned,0),29);
+  const now=day(2027,3,14,0,30),overnight={...late,time:'23:30',duration:180,startsOn:'2027-03-13'};
+  assert.equal(weeklyProgress([overnight],state,now,now).reduce((n,w)=>n+w.stats.open,0),1);
+  const anchor=ensureTrackingAnchors(state,[{...daily,startsOn:undefined}],now);
+  const trend=monthlyTrend([{...daily,startsOn:undefined}],anchor,now,now);
+  assert.equal(trend[0].stats.planned,0);assert.equal(trend[1].stats.planned,0);assert.equal(trend[2].stats.planned,18);
+  assert.ok(weeklyProgress([],state,now,now).every(w=>w.stats.successRate===null));
 });

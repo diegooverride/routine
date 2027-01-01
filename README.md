@@ -104,3 +104,9 @@ A interface `AdviceProvider.generate(input, signal?)` em `src/advice.ts` tem pro
 - Data e saudação antes da navegação Agenda/Progresso, com espaço consistente.
 - Horários em uma linha sem cortar dígitos, com indicação separada da virada de dia.
 - Marcar e desfazer conclusão em um controle quadrado no canto direito do cartão, com rótulo e estado acessíveis. A lógica de recorrência e o histórico não mudaram.
+
+
+### v0.11 — ações unificadas e gráficos locais
+- Todas as visualizações da agenda usam o mesmo menu de opções: edição, exportação .ics quando disponível, instruções, lembrete, próxima ocorrência e exclusão com escolha de histórico. Editar/excluir continua local e não modifica eventos externos.
+- Controle de conclusão com área de toque de 48px e apenas um quadrado visível; navegação e CTA em formato de pílula.
+- Gráfico semanal de ocorrências até agora (feitas, em aberto, sem registro), com futuras separadas; evolução dos três meses até o selecionado. Ambos usam a mesma contagem civil local dos totais, respeitam revisões/arquivamento e não atribuem 0% a meses sem denominador.
