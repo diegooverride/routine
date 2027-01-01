@@ -8,12 +8,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import {
   DEFAULT_DRAFT, DURATION_PRESETS, MAX_DURATION_MINUTES, ROUTINE_PRESETS,
-  dayLabel, draftFromPreset, endAt, makeRoutine, nextStart, parseDurationMinutes,
+  dayLabel, draftFromPreset, endAt, localDateKey, makeRoutine, nextStart, parseDurationMinutes,
   validate, type Day, type Draft, type Routine, type RoutinePreset,
 } from './src/routines';
 import { availableCalendars, addRoutineToCalendar, downloadRoutine, type CalendarOption } from './src/calendar';
 import { AGENDA_VIEWS, SUNDAY_FIRST, localDay, occurrencesOn, shiftPeriod, type AgendaView } from './src/agenda';
 import { AgendaPanel, CalendarCount, PeriodNavigation } from './src/AgendaPanel';
+import { CompletionButton, ProgressPanel } from './src/ProgressPanel';
+import { TRACKING_KEY, emptyTracking, decodeTracking, ensureTrackingAnchors, effectiveRoutine, isComplete,
+  setCompletion, removeRoutineHistory, monthlyStats, type TrackingState } from './src/tracking';
 
 const KEY = 'rotinas:v1';
 type Saved = Routine & { eventIds?: string[] };
@@ -72,6 +75,11 @@ function Field({label,children}:{label:string;children:React.ReactNode}) {
 export default function App() {
   const [draft,setDraft]=useState<Draft>({...DEFAULT_DRAFT,days:[...DEFAULT_DRAFT.days]});
   const [saved,setSaved]=useState<Saved[]>([]);
+  const [tracking,setTracking]=useState<TrackingState>(emptyTracking);
+  const [trackingReady,setTrackingReady]=useState(false);
+  const [trackingBusy,setTrackingBusy]=useState(false);
+  const [trackingError,setTrackingError]=useState('');
+  const trackingLock=useRef(false);
   const [repeatMode,setRepeatMode]=useState<RepeatMode>('weekdays');
   const [durationMode,setDurationMode]=useState<'preset'|'custom'>('preset');
   const [customDuration,setCustomDuration]=useState('');
@@ -118,10 +126,27 @@ export default function App() {
 
   useEffect(()=>{
     let active=true;
-    AsyncStorage.getItem(KEY).then(raw=>{
-      if(active&&raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setSaved(parsed);}
-    }).catch(()=>{if(active)setError('Não foi possível ler as rotinas salvas.');})
-      .finally(()=>{if(active)setReady(true);});
+    async function load(){
+      let routines:Saved[];
+      try{
+        const raw=await AsyncStorage.getItem(KEY), parsed=raw===null?[]:JSON.parse(raw);
+        if(!Array.isArray(parsed))throw new Error('Rotinas inválidas.');
+        routines=parsed;
+        if(active)setSaved(routines);
+      }catch{
+        if(active){setError('Não foi possível ler as rotinas salvas.');setReady(true);}
+        return;
+      }
+      try{
+        const previous=decodeTracking(await AsyncStorage.getItem(TRACKING_KEY));
+        const anchored=ensureTrackingAnchors(previous,routines,new Date());
+        if(anchored!==previous)await AsyncStorage.setItem(TRACKING_KEY,JSON.stringify(anchored));
+        if(active){setTracking(anchored);setTrackingReady(true);}
+      }catch{
+        if(active)setTrackingError('Não foi possível ler o acompanhamento local. Seus dados não foram sobrescritos.');
+      }finally{if(active)setReady(true);}
+    }
+    void load();
     const timer=setInterval(()=>setNow(new Date()),60_000);
     return ()=>{active=false;clearInterval(timer);};
   },[]);
@@ -160,7 +185,7 @@ export default function App() {
     await AsyncStorage.setItem(KEY,JSON.stringify(next));setSaved(next);
   }
   async function save(){
-    if(lock.current||!ready)return;
+    if(lock.current||trackingLock.current||!ready)return;
     if(effectiveDuration===undefined){
       setFormError('Informe uma duração inteira de 1 a '+MAX_DURATION_MINUTES+' minutos.');return;
     }
@@ -191,28 +216,60 @@ export default function App() {
     finally{lock.current=false;setBusy(false);}
   }
 
-  async function removeLocal(id:string){
+  async function toggleCompletion(routine:Routine,date:Date){
+    if(lock.current||trackingLock.current||!trackingReady)return;
+    const complete=isComplete(tracking,routine.id,localDateKey(date));
+    const next=setCompletion(tracking,routine,date,!complete,new Date());
+    if(next===tracking)return;
+    trackingLock.current=true;setTrackingBusy(true);setTrackingError('');
+    try{
+      await AsyncStorage.setItem(TRACKING_KEY,JSON.stringify(next));setTracking(next);
+    }catch{setTrackingError('Não foi possível salvar a conclusão. Tente novamente.');}
+    finally{trackingLock.current=false;setTrackingBusy(false);}
+  }
+  async function removeLocal(id:string,keepHistory:boolean){
+    if(lock.current||trackingLock.current||!trackingReady)return;
+    const routine=saved.find(r=>r.id===id);if(!routine)return;
+    const nextSaved=saved.filter(r=>r.id!==id),nextTracking=removeRoutineHistory(tracking,routine,keepHistory,new Date());
+    trackingLock.current=true;setTrackingBusy(true);
     try {
-      await persist(saved.filter(r=>r.id!==id));setRemoveId('');setDetailsFor('');setInstructionsFor('');
-      setNotice('Registro removido do app. Se já importado, exclua a série também na sua agenda.');
-    }catch{setError('Não foi possível remover o registro.');}
+      // Store the requested history first. A failed archive write must never remove the routine.
+      await AsyncStorage.setItem(TRACKING_KEY,JSON.stringify(nextTracking));
+      try{await AsyncStorage.setItem(KEY,JSON.stringify(nextSaved));}
+      catch(error){
+        try{await AsyncStorage.setItem(TRACKING_KEY,JSON.stringify(tracking));}
+        catch{
+          setTrackingReady(false);
+          setTrackingError('Não foi possível restaurar o acompanhamento após a falha. Reabra o app antes de tentar novamente.');
+        }
+        throw error;
+      }
+      setSaved(nextSaved);setTracking(nextTracking);setRemoveId('');setDetailsFor('');setInstructionsFor('');
+      setNotice((keepHistory?'Rotina removida com histórico mantido.':'Rotina e histórico local removidos.')+' Se já importada, exclua a série também na sua agenda.');
+    }catch{setError('Não foi possível remover o registro. Confira novamente antes de tentar.');}
+    finally{trackingLock.current=false;setTrackingBusy(false);}
   }
   async function exportRoutine(r:Saved){
+    if(lock.current||trackingLock.current)return;
+    lock.current=true;
     try{
       downloadRoutine(r);
       if(!r.exported)await persist(saved.map(item=>item.id===r.id?{...item,exported:true}:item));
       setDetailsFor(r.id);setInstructionsFor(r.id);
       setNotice('Arquivo preparado. A importação e o lembrete ainda precisam ser confirmados na agenda.');
     }catch{setError('Não foi possível preparar o arquivo. Tente novamente.');}
+    finally{lock.current=false;}
   }
 
   function nextFor(r:Saved):Date|undefined{try{return nextStart(r,now);}catch{return undefined;}}
   const sortedSaved=[...saved].sort((a,b)=>(nextFor(a)?.getTime()??Infinity)-(nextFor(b)?.getTime()??Infinity));
-  const todayRoutines=occurrencesOn(sortedSaved,now,now).map(o=>o.routine);
+  const projectedRoutines=sortedSaved.map(r=>effectiveRoutine(r,tracking,now));
+  const todayRoutines=occurrencesOn(projectedRoutines,now,now).map(o=>o.routine);
   const todayIds=new Set(todayRoutines.map(r=>r.id));
   const otherRoutines=sortedSaved.filter(r=>!todayIds.has(r.id));
   const todayMinutes=todayRoutines.reduce((sum,r)=>sum+r.duration,0);
   const upcoming=sortedSaved.find(r=>nextFor(r));
+  const stats=agendaView==='progress'&&trackingReady?monthlyStats(saved,tracking,agendaAnchor,now):null;
   const nextPreview=(()=>{
     try{
       const candidate={...effectiveDraft,title:effectiveDraft.title||'Rotina'};
@@ -243,6 +300,8 @@ export default function App() {
           {next&&<Text style={s.routineNext}>Próxima vez: {cap(shortDate(next))} · {formatTime(next)}</Text>}
         </View>
       </View>
+      {trackingReady&&todayIds.has(r.id)&&<CompletionButton routine={r} date={now}
+        completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)}/>}
       <View style={[s.statusBar,r.calendarName?s.statusLinked:undefined]}>
         <View style={[s.statusDot,r.calendarName?s.dotLinked:undefined]}/>
         <Text style={[s.statusText,r.calendarName?s.statusTextLinked:undefined]}>
@@ -264,8 +323,12 @@ export default function App() {
           {instructionsFor===r.id&&<View style={s.preview}><Text style={s.helper}>No Google Calendar (computador), abra Configurações → Importar e exportar e selecione o arquivo. No Apple Calendar (Mac), use Arquivo → Importar. Confira dias, horário e lembrete. A importação não é automática.</Text></View>}
         </>}
         <Chip label="Remover do RhythmWay" onPress={()=>setRemoveId(r.id)}/>
-        {removeId===r.id&&<View style={s.removePrompt}><Text style={s.helper}>Isso não exclui eventos já criados na sua agenda.</Text>
-          <View style={s.row}><Chip label="Cancelar remoção" onPress={()=>setRemoveId('')}/><Chip label="Confirmar remoção" onPress={()=>removeLocal(r.id)}/></View>
+        {removeId===r.id&&<View style={s.removePrompt}>
+          <Text style={s.helper}>Isso não exclui eventos já criados na sua agenda.</Text>
+          <Text style={s.helper}>Manter histórico conserva previsões anteriores e a conclusão de hoje, se registrada. Apagar histórico remove também os registros locais desta rotina.</Text>
+          <Chip label="Remover e manter histórico" disabled={trackingBusy||!trackingReady} onPress={()=>removeLocal(r.id,true)}/>
+          <Chip label="Remover e apagar histórico" disabled={trackingBusy||!trackingReady} onPress={()=>removeLocal(r.id,false)}/>
+          <Chip label="Cancelar remoção" onPress={()=>setRemoveId('')}/>
         </View>}
       </View>}
     </View>;
@@ -276,7 +339,7 @@ export default function App() {
   }
   function navigateAgenda(direction:-1|1){
     if(agendaView==='list')return;
-    setAgendaAnchor(current=>shiftPeriod(agendaView,current,direction));
+    setAgendaAnchor(current=>shiftPeriod(agendaView==='progress'?'month':agendaView,current,direction));
     routineScrollRef.current?.scrollTo({y:0,animated:false});
   }
   function agendaToday(){
@@ -286,8 +349,11 @@ export default function App() {
   const routineContent=<>
     {notice!==''&&<View style={s.noticeBox}><Text accessibilityRole="alert" style={s.notice}>{notice}</Text></View>}
     {error!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{error}</Text></View>}
+    {trackingError!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{trackingError}</Text></View>}
     {!ready?<View style={s.loading}><ActivityIndicator color={P.green}/><Text style={s.helper}>Carregando suas rotinas...</Text></View>
-      :agendaView!=='list'?<AgendaPanel view={agendaView} anchor={agendaAnchor} today={now} routines={saved} onSelectDate={setAgendaAnchor} narrow={width<340}/>
+            :agendaView==='progress'?(stats?<ProgressPanel stats={stats}/>:<View style={s.loading}><Text style={s.helper}>Acompanhamento local indisponível.</Text></View>)
+      :agendaView!=='list'?<AgendaPanel view={agendaView} anchor={agendaAnchor} today={now} routines={projectedRoutines} onSelectDate={setAgendaAnchor} narrow={width<340}
+        tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={toggleCompletion}/>
       :saved.length===0?<View style={s.emptyCenter} testID="empty-state"><View style={[s.empty,compactHeight&&s.emptyCompact]}>
         <View style={[s.emptyVisual,compactHeight&&s.emptyVisualCompact]}><ProgressMark inverse/></View>
         <Text accessibilityRole="header" style={s.emptyTitle}>Seu primeiro passo começa aqui.</Text>
@@ -351,7 +417,7 @@ export default function App() {
         {viewMenuOpen&&<View style={s.viewMenu} testID="routine-view-options">
           {AGENDA_VIEWS.map(view=><Chip key={view.key} label={view.label} selected={view.key===agendaView} onPress={()=>chooseAgenda(view.key)}/>)}
         </View>}
-        {agendaView!=='list'&&<PeriodNavigation view={agendaView} anchor={agendaAnchor}
+        {agendaView!=='list'&&<PeriodNavigation view={agendaView==='progress'?'month':agendaView} anchor={agendaAnchor}
           onPrevious={()=>navigateAgenda(-1)} onNext={()=>navigateAgenda(1)} onToday={agendaToday}/>}
         {fallback
           ?<View style={s.fallbackContent}>{routineContent}</View>
@@ -377,7 +443,7 @@ export default function App() {
       {!wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={s.createButton}/>}
       <View style={s.footer}>
         <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
-        <Text style={s.footerText}>RHYTHMWAY · V0.6</Text>
+        <Text style={s.footerText}>RHYTHMWAY · V0.7</Text>
         {wide&&<Text style={s.footerCaption}>Tempo para o que importa.</Text>}
       </View>
     </View>

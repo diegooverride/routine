@@ -103,7 +103,7 @@ test('preserva registros anteriores e mantém todas as rotinas visíveis', async
   await press('Cancelar remoção');
   await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toBeVisible();
   await press('Remover do RhythmWay');
-  await press('Confirmar remoção');
+  await press('Remover e manter histórico');
   await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading',{name:'Rotina anterior hoje',exact:true})).toBeVisible();
@@ -149,7 +149,7 @@ test('painel vazio cabe em uma tela e apenas a lista longa rola',async({page},in
     expect(after.footer).toBeCloseTo(start.footer!,0);
     expect(after.pageY).toBe(0);
     expect(after.doc).toBeLessThanOrEqual(after.viewport+1);
-    const last=await page.getByRole('heading',{name:'Rotina 12',exact:true}).boundingBox();
+    const last=await page.getByRole('button',{name:'Detalhes e opções de Rotina 12',exact:true}).boundingBox();
     const box=await panel.boundingBox();
     expect(last!.y).toBeGreaterThanOrEqual(box!.y-1);
     expect(last!.y+last!.height).toBeLessThanOrEqual(box!.y+box!.height+1);
@@ -271,4 +271,70 @@ test('repetição mantém três ações na linha e sete dias de domingo a sábad
   const content=await readFile((await download.path())!,'utf8');
   expect(content).toContain('RRULE:FREQ=WEEKLY;BYDAY=SA,SU');
   expect(content).toMatch(/DTEND:\d{8}T082500/);
+});
+
+test('check-ins locais são reversíveis, persistem e alimentam progresso mensal real',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-03T15:00:00Z'));
+  if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
+  const choose=async(label:string)=>{await page.getByTestId('routine-view-toggle').click();await page.getByTestId('routine-view-options').getByRole('button',{name:label,exact:true}).click();};
+  const metric=async(id:string,value:string)=>expect(page.getByTestId('progress-'+id)).toHaveText(value);
+  await page.goto('/');
+  await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([
+    {id:'daily',title:'Leitura diária',days:[0,1,2,3,4,5,6],time:'08:00',duration:30,reminder:5,startsOn:'2027-01-01'},
+    {id:'late',title:'Estudo noturno',days:[0,1,2,3,4,5,6],time:'22:30',duration:30,reminder:5,startsOn:'2027-01-01'}
+  ])));
+  await page.reload();
+  const todayDaily=page.getByTestId('completion-daily-2027-01-03'),todayLate=page.getByTestId('completion-late-2027-01-03');
+  await expect(todayDaily).toHaveAttribute('aria-pressed','false');
+  await todayDaily.click();await expect(todayDaily).toHaveAttribute('aria-pressed','true');
+  await todayLate.click();await expect(todayLate).toHaveAttribute('aria-pressed','true');
+  await choose('Progresso');await metric('planned-routines','2');await metric('planned','62');await metric('completed','2');
+  await metric('open','0');await metric('unrecorded','4');await metric('future','56');await metric('rate','33%');
+  await page.getByRole('button',{name:'Dispensar dica',exact:true}).click();
+  await expect(page.getByText('Uma ideia para seu ritmo',{exact:true})).toHaveCount(0);
+  await choose('Lista');await todayLate.click();await expect(todayLate).toHaveAttribute('aria-pressed','false');
+  await choose('Dia');await page.getByRole('button',{name:'Período anterior',exact:true}).click();
+  const yesterday=page.getByTestId('completion-daily-2027-01-02');
+  await yesterday.click();await expect(yesterday).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Ir para hoje',exact:true}).click();
+  await page.getByRole('button',{name:'Próximo período',exact:true}).click();
+  await expect(page.locator('[data-testid^="completion-"]')).toHaveCount(0);
+  await page.reload();await expect(todayDaily).toHaveAttribute('aria-pressed','true');
+  await expect(todayLate).toHaveAttribute('aria-pressed','false');
+  await choose('Progresso');await metric('completed','2');await metric('unrecorded','3');await metric('future','57');await metric('rate','40%');
+  await page.getByRole('button',{name:'Período anterior',exact:true}).click();await metric('planned','0');await metric('rate','—');
+  await page.getByRole('button',{name:'Ir para hoje',exact:true}).click();
+  await page.getByRole('button',{name:'Próximo período',exact:true}).click();await metric('future','56');await metric('rate','—');
+  await page.getByRole('button',{name:'Ir para hoje',exact:true}).click();
+  await choose('Lista');
+  await page.getByRole('button',{name:'Detalhes e opções de Leitura diária',exact:true}).click();
+  await page.getByRole('button',{name:'Remover do RhythmWay',exact:true}).click();
+  await page.getByRole('button',{name:'Remover e manter histórico',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Leitura diária',exact:true})).toHaveCount(0);
+  await choose('Progresso');await metric('planned','34');await metric('completed','2');await metric('unrecorded','3');
+  await expect(page.getByText(/histórico de 1 rotina removida está incluído/)).toBeVisible();
+  await choose('Lista');await todayLate.click();await expect(todayLate).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Detalhes e opções de Estudo noturno',exact:true}).click();
+  await page.getByRole('button',{name:'Remover do RhythmWay',exact:true}).click();
+  await page.getByRole('button',{name:'Remover e apagar histórico',exact:true}).click();
+  await expect(page.getByTestId('empty-state')).toBeVisible();
+  await page.reload();await choose('Progresso');await metric('planned','3');await metric('completed','2');await metric('unrecorded','1');await metric('future','0');await metric('rate','67%');
+  const stored=await page.evaluate(()=>({routines:JSON.parse(localStorage.getItem('rotinas:v1')!),tracking:JSON.parse(localStorage.getItem('rotinas:tracking:v1')!)}));
+  expect(stored.routines).toHaveLength(0);expect(Object.keys(stored.tracking.completed).sort()).toEqual(['daily@2027-01-02','daily@2027-01-03']);expect(stored.tracking.archives).toHaveLength(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth+1));
+});
+test('âncora local de registros legados persiste entre dias sem inventar histórico',async({page})=>{
+  await page.clock.setFixedTime(new Date('2027-01-10T15:00:00Z'));
+  await page.goto('/');
+  await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([{id:'legacy-tracking',title:'Rotina antiga',days:[0,1,2,3,4,5,6],time:'08:00',duration:30,reminder:5}])));
+  await page.reload();await page.getByTestId('completion-legacy-tracking-2027-01-10').click();
+  await expect(page.getByTestId('completion-legacy-tracking-2027-01-10')).toHaveAttribute('aria-pressed','true');
+  await page.clock.setFixedTime(new Date('2027-01-12T15:00:00Z'));await page.reload();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('rotinas:tracking:v1')!).anchors['legacy-tracking'])).toBe('2027-01-10');
+  await page.getByTestId('routine-view-toggle').click();await page.getByTestId('routine-view-options').getByRole('button',{name:'Progresso',exact:true}).click();
+  await expect(page.getByTestId('progress-planned')).toHaveText('22');
+  await expect(page.getByTestId('progress-completed')).toHaveText('1');
+  await expect(page.getByTestId('progress-open')).toHaveText('1');
+  await expect(page.getByTestId('progress-unrecorded')).toHaveText('1');
+  await expect(page.getByTestId('progress-rate')).toHaveText('33%');
 });

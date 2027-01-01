@@ -1,0 +1,115 @@
+import {addLocalDays,monthStart,occurrencesOn} from './agenda.ts';
+import {localDateKey,validate,type Routine} from './routines.ts';
+
+export const TRACKING_KEY='rotinas:tracking:v1';
+export type ArchivedRoutine={routine:Routine;endsOn:string;removedOn:string};
+export type TrackingState={version:1;anchors:Record<string,string>;completed:Record<string,true>;archives:ArchivedRoutine[]};
+export const emptyTracking=():TrackingState=>({version:1,anchors:{},completed:{},archives:[]});
+function validDateKey(v:unknown):v is string {
+  if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
+  const [y,m,d]=v.split('-').map(Number);return localDateKey(new Date(y,m-1,d,12))===v;
+}
+const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+export function decodeTracking(raw:string|null):TrackingState{
+  if(raw===null)return emptyTracking();
+  const parsed:unknown=JSON.parse(raw);
+  if(!object(parsed)||parsed.version!==1||!object(parsed.anchors)||!object(parsed.completed)||!Array.isArray(parsed.archives))throw new Error('Histórico local inválido.');
+  if(Object.values(parsed.anchors).some(v=>!validDateKey(v))||Object.values(parsed.completed).some(v=>v!==true))throw new Error('Histórico local inválido.');
+  for(const a of parsed.archives){
+    if(!object(a)||!object(a.routine)||typeof a.routine.id!=='string'||typeof a.routine.title!=='string'||!Array.isArray(a.routine.days)
+      ||!validDateKey(a.routine.startsOn)||!validDateKey(a.endsOn)||!validDateKey(a.removedOn)||validate(a.routine as Routine))throw new Error('Histórico local inválido.');
+  }
+  return parsed as TrackingState;
+}
+
+/** Keep a stable, explicitly local tracking start for older records lacking DTSTART metadata.
+ * This is not a claim about when the routine was originally created.
+ */
+export function ensureTrackingAnchors(state:TrackingState,routines:readonly Routine[],today:Date):TrackingState{
+  const anchors={...state.anchors};let changed=false;
+  for(const r of routines){
+    if(!validDateKey(r.startsOn)&&!validDateKey(anchors[r.id])){
+      // On interruption between history and routine writes the active record may coexist
+      // with its archived snapshot. Recover the known tracking anchor, never duplicate it.
+      const backup=state.archives.find(a=>a.routine.id===r.id)?.routine.startsOn;
+      anchors[r.id]=validDateKey(backup)?backup:localDateKey(today);changed=true;
+    }
+  }
+  return changed?{...state,anchors}:state;
+}
+export function effectiveRoutine<T extends Routine>(routine:T,state:TrackingState,today:Date):T{
+  if(validDateKey(routine.startsOn))return routine;
+  return {...routine,startsOn:validDateKey(state.anchors[routine.id])?state.anchors[routine.id]:localDateKey(today)};
+}
+function checkKey(id:string,date:string):string{return encodeURIComponent(id)+'@'+date;}
+export function isComplete(state:TrackingState,id:string,date:string):boolean{return state.completed[checkKey(id,date)]===true;}
+export function canComplete(routine:Routine,state:TrackingState,date:Date,now:Date):boolean{
+  if(localDateKey(date)>localDateKey(now))return false;
+  return occurrencesOn([effectiveRoutine(routine,state,now)],date,now).length===1;
+}
+/** Idempotent explicit set/unset. Never invent an occurrence or allow future civil dates. */
+export function setCompletion(state:TrackingState,routine:Routine,date:Date,complete:boolean,now:Date):TrackingState{
+  if(!canComplete(routine,state,date,now))return state;
+  const k=checkKey(routine.id,localDateKey(date));
+  if((state.completed[k]===true)===complete)return state;
+  const completed={...state.completed};
+  if(complete)completed[k]=true;else delete completed[k];
+  return {...state,completed};
+}
+
+/** Removing a routine is local. Keep previous planned dates and today's explicitly completed
+ * occurrence, but stop all future plans and don't penalize an unfinished day of removal.
+ */
+export function removeRoutineHistory(state:TrackingState,routine:Routine,keep:boolean,now:Date):TrackingState{
+  const {id}=routine,today=localDateKey(now),existing=effectiveRoutine(routine,state,now);
+  const anchors={...state.anchors};delete anchors[id];
+  const archives=state.archives.filter(a=>a.routine.id!==id);
+  if(keep){
+    const endsOn=isComplete(state,id,today)?today:localDateKey(addLocalDays(now,-1));
+    // Retain only what recurring historical counts need, not calendar event identifiers.
+    const snapshot:Routine={id,title:existing.title,days:[...existing.days],time:existing.time,duration:existing.duration,reminder:existing.reminder,startsOn:existing.startsOn};
+    if(validDateKey(snapshot.startsOn)&&snapshot.startsOn<=endsOn)archives.push({routine:snapshot,endsOn,removedOn:today});
+    return {...state,anchors,archives};
+  }
+  const prefix=encodeURIComponent(id)+'@';
+  const completed=Object.fromEntries(Object.entries(state.completed).filter(([k])=>!k.startsWith(prefix))) as Record<string,true>;
+  return {...state,anchors,archives,completed};
+}
+
+export type MonthlyStats={
+  plannedRoutines:number;planned:number;completed:number;open:number;unrecorded:number;future:number;
+  due:number;successRate:number|null;archivedRoutines:number;
+};
+export function monthlyStats(routines:readonly Routine[],state:TrackingState,month:Date,now:Date):MonthlyStats{
+  const activeIds=new Set(routines.map(r=>r.id));
+  const active=routines.map(r=>({routine:effectiveRoutine(r,state,now),archived:false as const,endsOn:undefined}));
+  const archived=state.archives.filter(a=>!activeIds.has(a.routine.id)).map(a=>({...a,archived:true as const}));
+  const records=[...active,...archived];
+  const first=monthStart(month), length=new Date(first.getFullYear(),first.getMonth()+1,0,12).getDate();
+  const today=localDateKey(now),plannedIds=new Set<string>(),archiveIds=new Set<string>();
+  let planned=0,completed=0,open=0,unrecorded=0,future=0;
+  for(let i=0;i<length;i++){
+    const date=addLocalDays(first,i),key=localDateKey(date);
+    for(const rec of records){
+      if(rec.endsOn&&key>rec.endsOn)continue;
+      const item=occurrencesOn([rec.routine],date,now)[0];
+      if(!item)continue;
+      planned++;plannedIds.add(rec.routine.id);if(rec.archived)archiveIds.add(rec.routine.id);
+      if(key<=today&&isComplete(state,rec.routine.id,key)){completed++;continue;}
+      if(item.start>now){future++;continue;}
+      // A late activity may extend beyond midnight. Wait until both the day and the
+      // planned occurrence ended before classifying it as lacking a check-in.
+      if(key===today||item.end>now){open++;continue;}
+      unrecorded++;
+    }
+  }
+  const due=completed+open+unrecorded;
+  return {plannedRoutines:plannedIds.size,planned,completed,open,unrecorded,future,due,successRate:due?Math.round(completed/due*100):null,archivedRoutines:archiveIds.size};
+}
+export function progressTip(stats:MonthlyStats):string{
+  if(!stats.planned)return 'Escolha uma atividade curta e encaixe no momento do dia que já faz parte da sua rotina.';
+  if(stats.unrecorded>=2)return 'Se estiver difícil manter o ritmo, experimente diminuir a duração ou mudar o horário. Retomar também conta.';
+  if(stats.open>0)return 'Se ainda couber no seu dia, escolha um momento em aberto. Alguns minutos podem ser um bom começo.';
+  if(stats.completed>0)return 'Você já registrou '+stats.completed+' '+(stats.completed===1?'momento concluído':'momentos concluídos')+'. Continue no ritmo que cabe no seu dia.';
+  return 'Comece aos poucos. Tente ligar uma rotina a um momento que você já conhece, como depois do café.';
+}

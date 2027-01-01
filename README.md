@@ -1,4 +1,4 @@
-# RhythmWay • v0.6
+# RhythmWay • v0.7
 
 *Find your rhythm. Your way.*
 
@@ -11,6 +11,10 @@ Uma ferramenta pessoal, simples e multiplataforma para reservar tempo na agenda.
 - **Android/iOS:** solicita permissão do calendário do dispositivo, permite selecionar uma agenda editável (Google, iCloud ou local, conforme configurado) e cria eventos recorrentes com alarme. No Android, cada dia selecionado pode formar uma série semanal separada.
 - **Web:** salva a rotina no navegador e permite baixar um arquivo iCalendar (.ics) com recorrência e VALARM. Importe o arquivo no Google Calendar ou Apple Calendar, escolhendo a agenda de destino. O horário é local; revise o lembrete no calendário após importar. Não há sincronização automática via OAuth nesta versão.
 - Guarda apenas os registros de rotinas localmente, sem login nem servidor. Remover um registro local não exclui uma série já criada na agenda.
+
+A v0.7 inclui marcação manual de ocorrências como feitas e desfazer, sem login, IA ou serviços externos. A visão Progresso apresenta rotinas distintas, ocorrências planejadas, concluídas, em aberto, sem registro em dias encerrados e ainda programadas no mês. A taxa registrada parcial usa as ocorrências cujo horário já chegou mais as conclusões antecipadas no dia; horários futuros não entram no denominador. Ausência de marcação não significa falha. Rotinas que atravessam a meia-noite permanecem em aberto até o fim previsto. O histórico fica em `rotinas:tracking:v1`; registros antigos sem data inicial recebem uma âncora de acompanhamento no primeiro uso, sem inventar passado. Ao remover, o usuário escolhe manter o histórico anterior e a conclusão de hoje (se registrada), ou apagar o histórico local daquela rotina. A remoção não apaga séries na agenda externa. Nenhum título ou dado de conclusão é enviado a outro serviço.
+
+As dicas são sugestões locais e opcionais, não diagnóstico, previsão de comportamento ou recomendação personalizada por IA. Referências de design: [Harkin et al. (2016), monitoramento de progresso](https://pubmed.ncbi.nlm.nih.gov/26479070/); [Lally et al. (2010), repetição em contexto consistente e formação de hábitos](https://doi.org/10.1002/ejsp.674); [Gollwitzer & Sheeran (2006), planos se-então](https://doi.org/10.1016/S0065-2601(06)38002-1); [Breines & Chen (2012), autocompaixão e motivação](https://pubmed.ncbi.nlm.nih.gov/22645164/). Não é preciso seguir uma duração ou horário ideal; não há mudanças automáticas.
 
 A v0.6 acrescenta visualizações Lista, Dia, 3 dias, Semana (domingo a sábado) e Mês. A agenda é uma projeção local das regras recorrentes, sem duplicar rotinas nem confirmar conclusão ou sincronização. Novas rotinas guardam a data da primeira ocorrência; registros anteriores sem data inicial são projetados a partir do dia atual, sem fabricar histórico. A lista mantém exportação e remoção da série, e a criação exibe as três opções de repetição em uma linha, com sete dias específicos em ordem domingo–sábado.
 

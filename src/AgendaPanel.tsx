@@ -2,6 +2,8 @@ import React, {useState} from 'react';
 import {Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {civilDayOffset, occurrencesOn, periodDays, periodLabel, SUNDAY_FIRST, type Occurrence, type TemporalView} from './agenda';
 import {localDateKey,type Routine} from './routines';
+import {isComplete,type TrackingState} from './tracking';
+import {CompletionButton} from './ProgressPanel';
 
 const P={ink:'#051624',muted:'#52636F',line:'#D5E0E5',outline:'#7B909C',green:'#00786D',soft:'#EDF5F4',white:'#FFFFFF',bg:'#F5F8FA'};
 const cap=(v:string)=>v.charAt(0).toLocaleUpperCase('pt-BR')+v.slice(1);
@@ -41,7 +43,10 @@ export function PeriodNavigation({view,anchor,onPrevious,onNext,onToday}:{
   </View>;
 }
 
-function OccurrenceCard({item}:{item:Occurrence}){
+type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void};
+function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle}:{item:Occurrence}&CompletionProps){
+  const checkable=trackingReady&&localDateKey(item.start)<=localDateKey(today);
+  const complete=isComplete(tracking,item.routine.id,localDateKey(item.start));
   const offset=civilDayOffset(item.start,item.end);
   return <View style={s.occurrence} testID="agenda-occurrence">
     <View style={s.occTime}><Text style={s.startTime}>{time(item.start)}</Text>
@@ -50,12 +55,13 @@ function OccurrenceCard({item}:{item:Occurrence}){
     <View style={s.occContent}>
       <Text accessibilityRole="header" style={s.occTitle}>{item.routine.title}</Text>
       <Text style={s.occDetails}>{item.routine.duration} min · {item.routine.reminder===0?'lembrete na hora':'lembrete '+item.routine.reminder+' min antes'}</Text>
-      <View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>Prevista</Text></View>
+      <View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>{complete?'Concluída':'Prevista'}</Text></View>
+      {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
     </View>
   </View>;
 }
 
-function DayGroup({date,today,items,selected=false}:{date:Date;today:Date;items:Occurrence[];selected?:boolean}){
+function DayGroup({date,today,items,tracking,trackingReady,trackingBusy,onToggle}:{date:Date;items:Occurrence[]}&CompletionProps){
   const isToday=localDateKey(date)===localDateKey(today);
   const past=localDateKey(date)<localDateKey(today);
   return <View style={s.dayGroup} testID="agenda-day">
@@ -64,7 +70,7 @@ function DayGroup({date,today,items,selected=false}:{date:Date;today:Date;items:
       <Text accessibilityRole="header" style={s.dayTitle}>{dayHeading(date)}{isToday?' · Hoje':''}</Text>
       <Text style={s.dayCount}>{items.length} {items.length===1?'atividade':'atividades'}</Text>
     </View>
-    {items.length?items.map(item=><OccurrenceCard key={item.key} item={item}/>)
+    {items.length?items.map(item=><OccurrenceCard key={item.key} item={item} today={today} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/>)
       :<View style={s.emptyDay}><Text style={s.emptyDayText}>{past?'Sem projeções registradas nesta data.':'Nenhuma rotina prevista neste dia.'}</Text></View>}
   </View>;
 }
@@ -84,9 +90,9 @@ function MonthCell({date,anchor,today,count,onPress}:{date:Date;anchor:Date;toda
   </Pressable>;
 }
 
-export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow}:{
-  view:TemporalView;anchor:Date;today:Date;routines:Routine[];onSelectDate:(date:Date)=>void;narrow:boolean;
-}){
+export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,tracking,trackingReady,trackingBusy,onToggle}:{
+  view:TemporalView;anchor:Date;routines:Routine[];onSelectDate:(date:Date)=>void;narrow:boolean;
+}&CompletionProps){
   const dates=periodDays(view,anchor);
   const days=dates.map(date=>({date,items:occurrencesOn(routines,date,today)}));
   const selectedItems=occurrencesOn(routines,anchor,today);
@@ -106,9 +112,9 @@ export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow}:{
     {month&&<>{narrow?<ScrollView horizontal showsHorizontalScrollIndicator>{grid}</ScrollView>:grid}</>}
     {routines.length===0?<View style={s.noRoutines}><Text style={s.noRoutinesTitle}>Nenhuma rotina cadastrada.</Text><Text style={s.summaryText}>Use Nova rotina para reservar seu primeiro horário.</Text></View>:null}
     {month
-      ?<View style={s.selectedDay} accessibilityLiveRegion="polite"><DayGroup date={anchor} today={today} items={selectedItems} selected/></View>
-      :days.map(({date,items})=><DayGroup key={localDateKey(date)} date={date} today={today} items={items}/>)}
-    <Text style={s.disclaimer}>Projeções das suas regras locais, sem confirmar importação ou conclusão. Rotinas antigas sem data inicial são projetadas a partir de hoje. Gerencie as rotinas na Lista.</Text>
+      ?<View style={s.selectedDay} accessibilityLiveRegion="polite"><DayGroup date={anchor} today={today} items={selectedItems} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/></View>
+      :days.map(({date,items})=><DayGroup key={localDateKey(date)} date={date} today={today} items={items} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/>)}
+    <Text style={s.disclaimer}>Projeções das suas regras locais; conclusões são registradas manualmente. Não confirmamos importação na agenda. Gerencie as rotinas na Lista.</Text>
   </View>;
 }
 
