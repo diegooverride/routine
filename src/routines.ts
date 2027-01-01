@@ -9,7 +9,7 @@ export const DAYS = [
 ] as const;
 export type Day = (typeof DAYS)[number]['value'];
 export type Draft = { title: string; days: Day[]; time: string; duration: number; reminder: number };
-export type Routine = Draft & { id: string; calendarEventId?: string; calendarName?: string; exported?: boolean };
+export type Routine = Draft & { id: string; calendarEventId?: string; calendarName?: string; exported?: boolean; startsOn?: string };
 export const DEFAULT_DRAFT: Draft = { title: '', days: [1,2,3,4,5], time: '08:00', duration: 30, reminder: 5 };
 export const DURATION_PRESETS = [10, 15, 20, 30, 45, 60] as const;
 export const MAX_DURATION_MINUTES = 1440;
@@ -59,8 +59,11 @@ export function dayLabel(days: Day[]): string {
   if (days.length === 5 && [1,2,3,4,5].every(d=>days.includes(d as Day))) return 'Segunda a sexta';
   return DAYS.filter(d=>days.includes(d.value)).map(d=>d.short).join(' · ');
 }
-export function makeRoutine(draft: Draft): Routine {
-  return { ...draft, title: draft.title.trim(), days: DAYS.filter(d=>draft.days.includes(d.value)).map(d=>d.value), id: cryptoId() };
+export function localDateKey(date:Date):string {
+  return String(date.getFullYear()).padStart(4,'0')+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+}
+export function makeRoutine(draft: Draft, now=new Date()): Routine {
+  return { ...draft, title: draft.title.trim(), days: DAYS.filter(d=>draft.days.includes(d.value)).map(d=>d.value), id: cryptoId(), startsOn:localDateKey(nextStart(draft,now)) };
 }
 function cryptoId(): string {
   return typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);

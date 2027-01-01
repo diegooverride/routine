@@ -191,3 +191,84 @@ test('tela pequena mantém rolagem acessível e ação alcançável',async({page
   await page.getByRole('button',{name:'Cancelar criação',exact:true}).click();
   await expect(page.getByRole('dialog',{name:'Nova rotina'})).toHaveCount(0);
 });
+
+test('agenda alterna cinco visões, navega períodos e não duplica registros',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
+  if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
+  const press=async(name:string)=>{const b=page.getByRole('button',{name,exact:true});if(info.project.name==='mobile')await b.tap();else await b.click();};
+  const choose=async(label:string)=>{await page.getByTestId('routine-view-toggle').click();await page.getByTestId('routine-view-options').getByRole('button',{name:label,exact:true}).click();};
+  const count=()=>page.getByTestId('agenda-occurrence').count();
+  await page.goto('/');
+  await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([
+    {id:'daily',title:'Idiomas diários',days:[0,1,2,3,4,5,6],time:'07:00',duration:15,reminder:5,startsOn:'2026-12-30'},
+    {id:'legacy',title:'Leitura legado',days:[1,2,3,4,5],time:'08:00',duration:30,reminder:5,exported:true},
+    {id:'weekend',title:'Caminhada fim de semana',days:[0,6],time:'09:00',duration:25,reminder:5,startsOn:'2027-01-02'},
+    {id:'future',title:'Rotina noturna',days:[1],time:'22:30',duration:105,reminder:10,startsOn:'2027-01-04'}
+  ])));
+  await page.reload();
+  await expect(page.getByTestId('routine-view-toggle')).toHaveAccessibleName('Visualização atual: Lista');
+  await expect(page.getByLabel('4 rotinas cadastradas',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Leitura legado',exact:true})).toBeVisible();
+  await choose('Dia');await expect(page.getByTestId('agenda-day')).toHaveCount(1);
+  await expect.poll(count).toBe(2);
+  await expect(page.getByTestId('agenda-occurrence').getByText('Prevista',{exact:true})).toHaveCount(2);
+  await press('Período anterior');
+  await expect.poll(count).toBe(1);
+  await expect(page.getByRole('heading',{name:'Leitura legado',exact:true})).toHaveCount(0);
+  await press('Período anterior');await press('Período anterior');
+  await expect.poll(count).toBe(0);
+  await expect(page.getByText('Sem projeções registradas nesta data.')).toBeVisible();
+  await press('Ir para hoje');await expect.poll(count).toBe(2);
+  await press('Próximo período');await expect.poll(count).toBe(2);
+  await expect(page.getByTestId('agenda-occurrence').getByRole('heading',{name:'Caminhada fim de semana',exact:true})).toHaveCount(1);
+  await press('Ir para hoje');await choose('3 dias');await expect(page.getByTestId('agenda-day')).toHaveCount(3);await expect.poll(count).toBe(6);
+  await choose('Semana');await expect(page.getByTestId('agenda-day')).toHaveCount(7);await expect.poll(count).toBe(6);
+  await press('Próximo período');await expect(page.getByTestId('agenda-occurrence').getByRole('heading',{name:'Rotina noturna',exact:true})).toHaveCount(1);
+  await expect(page.getByText('até 00:15 (+1 dia)',{exact:true})).toBeVisible();
+  await press('Ir para hoje');await choose('Mês');
+  await expect(page.getByTestId('month-grid')).toBeVisible();
+  await expect(page.getByTestId('calendar-date-2027-01-01')).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByTestId('calendar-date-2027-01-02')).toHaveAccessibleName(/2 ocorrências previstas/);
+  await page.getByTestId('calendar-date-2027-01-02').click();
+  await expect(page.getByTestId('calendar-date-2027-01-02')).toHaveAttribute('aria-pressed','true');
+  await expect.poll(count).toBe(2);
+  await press('Próximo período');await expect(page.getByTestId('calendar-period')).toContainText(/fevereiro/i);
+  await press('Período anterior');await expect(page.getByTestId('calendar-date-2027-01-02')).toHaveAttribute('aria-pressed','true');
+  await press('Ir para hoje');await expect(page.getByTestId('calendar-date-2027-01-01')).toHaveAttribute('aria-pressed','true');
+  await choose('Lista');
+  await expect(page.getByRole('heading',{name:'Rotina noturna',exact:true})).toBeVisible();
+  await expect(page.getByLabel('4 rotinas cadastradas',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('rotinas:v1')!).length)).toBe(4);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth+1));
+  await page.reload();await expect(page.getByTestId('routine-view-toggle')).toHaveAccessibleName('Visualização atual: Lista');
+});
+test('repetição mantém três ações na linha e sete dias de domingo a sábado',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
+  if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
+  await page.goto('/');
+  await page.getByRole('button',{name:'+ Nova rotina',exact:true}).click();
+  const repeat=page.getByTestId('repeat-options');
+  const positions=await repeat.getByRole('button').evaluateAll(buttons=>buttons.map(b=>({top:b.getBoundingClientRect().top,width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height})));
+  expect(positions).toHaveLength(3);
+  expect(Math.max(...positions.map(b=>b.top))-Math.min(...positions.map(b=>b.top))).toBeLessThan(2);
+  for(const b of positions)expect(b.height).toBeGreaterThanOrEqual(48);
+  await page.getByRole('button',{name:'Dias específicos',exact:true}).click();
+  const days=page.getByTestId('specific-days');
+  const controls=await days.getByRole('button').evaluateAll(buttons=>buttons.map(b=>({name:b.getAttribute('aria-label'),width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height})));
+  expect(controls.map(b=>b.name)).toEqual(['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado']);
+  for(const b of controls){expect(b.width).toBeGreaterThanOrEqual(43.5);expect(b.height).toBeGreaterThanOrEqual(48);}
+  for(const name of ['Segunda','Terça','Quarta','Quinta','Sexta'])await days.getByRole('button',{name,exact:true}).click();
+  await days.getByRole('button',{name:'Domingo',exact:true}).click();
+  await days.getByRole('button',{name:'Sábado',exact:true}).click();
+  await expect(days.getByRole('button',{name:'Domingo',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('textbox',{name:'Atividade'}).fill('Fim de semana');
+  await page.getByRole('button',{name:'Outra',exact:true}).click();
+  await page.getByRole('textbox',{name:'Duração personalizada (minutos)'}).fill('25');
+  await page.getByRole('button',{name:'Salvar rotina',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Fim de semana',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('rotinas:v1')!)[0].startsOn)).toBe('2027-01-02');
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Adicionar à minha agenda (.ics)',exact:true}).click()]);
+  const content=await readFile((await download.path())!,'utf8');
+  expect(content).toContain('RRULE:FREQ=WEEKLY;BYDAY=SA,SU');
+  expect(content).toMatch(/DTEND:\d{8}T082500/);
+});

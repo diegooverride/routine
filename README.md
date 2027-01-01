@@ -1,4 +1,4 @@
-# RhythmWay • v0.5
+# RhythmWay • v0.6
 
 *Find your rhythm. Your way.*
 
@@ -11,6 +11,8 @@ Uma ferramenta pessoal, simples e multiplataforma para reservar tempo na agenda.
 - **Android/iOS:** solicita permissão do calendário do dispositivo, permite selecionar uma agenda editável (Google, iCloud ou local, conforme configurado) e cria eventos recorrentes com alarme. No Android, cada dia selecionado pode formar uma série semanal separada.
 - **Web:** salva a rotina no navegador e permite baixar um arquivo iCalendar (.ics) com recorrência e VALARM. Importe o arquivo no Google Calendar ou Apple Calendar, escolhendo a agenda de destino. O horário é local; revise o lembrete no calendário após importar. Não há sincronização automática via OAuth nesta versão.
 - Guarda apenas os registros de rotinas localmente, sem login nem servidor. Remover um registro local não exclui uma série já criada na agenda.
+
+A v0.6 acrescenta visualizações Lista, Dia, 3 dias, Semana (domingo a sábado) e Mês. A agenda é uma projeção local das regras recorrentes, sem duplicar rotinas nem confirmar conclusão ou sincronização. Novas rotinas guardam a data da primeira ocorrência; registros anteriores sem data inicial são projetados a partir do dia atual, sem fabricar histórico. A lista mantém exportação e remoção da série, e a criação exibe as três opções de repetição em uma linha, com sete dias específicos em ordem domingo–sábado.
 
 A v0.5 mantém cabeçalho e ação Nova rotina estáveis na mesma tela, centraliza o estado vazio e restringe a rolagem ao painel de rotinas em tamanhos normais. O editor abre como um painel inferior no celular; a página ainda pode rolar em telas muito pequenas ou com texto ampliado para manter todos os controles acessíveis.
 
