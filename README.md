@@ -1,8 +1,10 @@
-# RhythmWay • v0.8
+# RhythmWay • v0.13
 
 *Find your rhythm. Your way.*
 
-Uma ferramenta pessoal, simples e multiplataforma para reservar tempo na agenda. Uma atividade pode repetir todos os dias, de segunda a sexta ou apenas em dias selecionados, com hora, duração e lembrete.
+Uma ferramenta pessoal, simples e multiplataforma para reservar tempo na agenda e acompanhar hábitos. Uma atividade pode repetir todos os dias, de segunda a sexta ou apenas em dias selecionados, com hora, duração e lembrete.
+
+**Piloto web:** https://diegooverride.github.io/routine/ — versão v0.13, pronta para testes de uso. Os builds Android/iOS foram exportados, mas a instalação, integração com calendário e notificações ainda precisam de validação em dispositivos físicos.
 
 ## O que faz
 
@@ -10,7 +12,11 @@ Uma ferramenta pessoal, simples e multiplataforma para reservar tempo na agenda.
 - Calcula a próxima ocorrência futura; não cria uma rotina com início no passado.
 - **Android/iOS:** solicita permissão do calendário do dispositivo, permite selecionar uma agenda editável (Google, iCloud ou local, conforme configurado) e cria eventos recorrentes com alarme. No Android, cada dia selecionado pode formar uma série semanal separada.
 - **Web:** salva a rotina no navegador e permite baixar um arquivo iCalendar (.ics) com recorrência e VALARM. Importe o arquivo no Google Calendar ou Apple Calendar, escolhendo a agenda de destino. O horário é local; revise o lembrete no calendário após importar. Não há sincronização automática via OAuth nesta versão.
-- Guarda apenas os registros de rotinas localmente, sem login nem servidor. Remover um registro local não exclui uma série já criada na agenda.
+- Agenda em cinco modos (Lista, Dia, 3 dias, Semana e Mês); check-in manual e reversível; edição local com preservação do histórico e exclusão com escolha de manter ou apagar os registros. Editar/remover uma rotina não altera automaticamente uma série externa.
+- Progresso mensal com contagens e taxa parcial, distribuição, colunas semanais, tendência em três meses e dicas locais. Exportação PNG do gráfico selecionado na **web**, sem nomes ou IDs das rotinas. A exportação de imagem no aplicativo nativo ainda não está disponível.
+- Rotinas e histórico ficam no navegador/dispositivo, sem login, sincronização, backup remoto ou servidor. Limpar os dados do navegador, trocar de dispositivo ou usar outro perfil pode perder ou isolar o histórico. Não há API paga ou telemetria; a integração futura de IA está desativada.
+
+## Histórico de evolução
 
 A v0.8 separa Agenda e Progresso na navegação principal, mantém os cinco modos de calendário dentro de Agenda, compacta os cartões e melhora a rolagem do editor em viewports reduzidos pelo teclado. O painel mensal fica separado, com sua própria navegação. Não há mudanças no armazenamento das rotinas ou check-ins.
 
@@ -18,7 +24,7 @@ A v0.7 inclui marcação manual de ocorrências como feitas e desfazer, sem logi
 
 As dicas são sugestões locais e opcionais, não diagnóstico, previsão de comportamento ou recomendação personalizada por IA. Referências de design: [Harkin et al. (2016), monitoramento de progresso](https://pubmed.ncbi.nlm.nih.gov/26479070/); [Lally et al. (2010), repetição em contexto consistente e formação de hábitos](https://doi.org/10.1002/ejsp.674); [Gollwitzer & Sheeran (2006), planos se-então](https://doi.org/10.1016/S0065-2601(06)38002-1); [Breines & Chen (2012), autocompaixão e motivação](https://pubmed.ncbi.nlm.nih.gov/22645164/). Não é preciso seguir uma duração ou horário ideal; não há mudanças automáticas.
 
-A v0.6 acrescenta visualizações Lista, Dia, 3 dias, Semana (domingo a sábado) e Mês. A agenda é uma projeção local das regras recorrentes, sem duplicar rotinas nem confirmar conclusão ou sincronização. Novas rotinas guardam a data da primeira ocorrência; registros anteriores sem data inicial são projetados a partir do dia atual, sem fabricar histórico. A lista mantém exportação e remoção da série, e a criação exibe as três opções de repetição em uma linha, com sete dias específicos em ordem domingo–sábado.
+A v0.6 acrescenta visualizações Lista, Dia, 3 dias, Semana (domingo a sábado) e Mês. A agenda é uma projeção local das regras recorrentes, sem duplicar rotinas nem confirmar conclusão ou sincronização. Novas rotinas guardam a data da primeira ocorrência; registros anteriores sem data inicial são projetados a partir do dia atual, sem fabricar histórico. A lista mantém exportação e remoção do registro local, e a criação exibe as três opções de repetição em uma linha, com sete dias específicos em ordem domingo–sábado.
 
 A v0.5 mantém cabeçalho e ação Nova rotina estáveis na mesma tela, centraliza o estado vazio e restringe a rolagem ao painel de rotinas em tamanhos normais. O editor abre como um painel inferior no celular; a página ainda pode rolar em telas muito pequenas ou com texto ampliado para manter todos os controles acessíveis.
 
@@ -26,7 +32,7 @@ A v0.4 reorganiza a tela inicial como um painel de rotinas: todas as rotinas sal
 
 A v0.3 apresenta a identidade aprovada: símbolo W sinuoso ascendente, azul profundo, branco e ponta verde-água. Os vetores originais estão em `assets/brand/`. A atualização preserva as rotinas salvas e o comportamento anterior.
 
-A v0.2 separa claramente salvar e importar, apresenta a próxima ocorrência, simplifica as opções de repetição e abre a lista de rotinas ao voltar ao app. O calendário é responsável por emitir o alerta e por editar ou eliminar a série. Nenhum serviço externo recebe dados do app. Sincronização de registros entre dispositivos, acompanhamento de hábitos, compartilhamento e login estão fora do MVP.
+A v0.2 separa claramente salvar e importar, apresenta a próxima ocorrência, simplifica as opções de repetição e abre a lista de rotinas ao voltar ao app. O calendário é responsável por emitir o alerta e por editar ou eliminar a série. Nenhum serviço externo recebe dados do app. Na v0.2, acompanhamento de hábitos ainda não tinha sido implementado. A sincronização entre dispositivos, o compartilhamento social e o login continuam fora do piloto.
 
 ## Rodar
 
@@ -69,18 +75,19 @@ Instale o Chromium de teste com `npx playwright install chromium`, ou defina `CH
 
 ## Próximo passo (depois de validar o MVP)
 
-Verificar em um Android e um iPhone com calendários de teste: leitura de 30 minutos seg–sex, exercício seg/qua/sex e Duolingo todos os dias. Depois decidir se precisamos integrar a web automaticamente por Google OAuth, editar séries no app ou sincronizar as rotinas entre dispositivos. Hábitos, métricas e compartilhamento ficam para uma evolução futura.
+Verificar em um Android e um iPhone com calendários de teste: leitura de 30 minutos seg–sex, exercício seg/qua/sex e Duolingo todos os dias. Durante o piloto web, validar criação e edição, consistência dos check-ins, importação .ics no Google Calendar/iCloud, taxa e gráficos, teclado e exportação PNG no iPhone e no Android. Acompanhar pelo menos sete dias de uso real antes de priorizar outras mudanças. Integração automática via OAuth, sincronização/backup, compartilhamento e IA remota são possibilidades futuras; não estão implementadas nem são necessárias para este piloto.
 
 ## Verificação desta entrega
 
 - TypeScript: aprovado.
-- Testes da lógica (validação, próxima ocorrência, arquivo iCalendar): aprovados.
-- Testes web de ponta a ponta em viewport desktop e celular: aprovados (criação, recorrência, download e persistência).
+- 32 testes unitários aprovados (validação, recorrência, revisões de agenda, check-ins, métricas, arquivo iCalendar, modelos de gráficos e contrato de IA desativado).
+- 32 testes web de ponta a ponta em viewport desktop e celular aprovados, incluindo criação, edição/exclusão, cinco modos de agenda, check-ins, progresso, reflow e downloads .ics/PNG. A simulação móvel não substitui o teclado/Safari de um iPhone físico.
+- 16 testes de acompanhamento repetidos com fuso America/New_York, aprovados.
 - Exportação de bundles JavaScript/Hermes: web, Android e iOS aprovadas. Isso não comprova instalação nativa ou disparo real de notificação, que devem ser verificados nos dispositivos.
 
 ## Hospedagem web para teste
 
-A versão web é estática e não exige VPS. Na Vercel, importe este repositório e use o arquivo `vercel.json` (Node 24, `npm ci`, `npm run build:web`, saída `dist`). Para GitHub Pages, o branch `gh-pages` contém a exportação estática desta versão; ative Pages em Settings → Pages → Deploy from a branch → gh-pages → / (root). Reexporte o build para atualizar essa hospedagem. Não são necessários segredos nem banco de dados.
+A versão web é estática e não exige VPS. Na Vercel, importe este repositório e use o arquivo `vercel.json` (Node 24, `npm ci`, `npm run build:web`, saída `dist`). Para GitHub Pages, o branch `gh-pages` contém a exportação estática desta versão; ative Pages em Settings → Pages → Deploy from a branch → gh-pages → / (root). Para atualizar o build de Pages sob /routine, use `EXPO_PUBLIC_DEPLOY_BASE=/routine npm run build:web` e publique a exportação estática (incluindo .nojekyll). Não são necessários segredos nem banco de dados.
 
 ## Preparação opcional de IA — desativada
 
