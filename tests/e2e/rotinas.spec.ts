@@ -109,3 +109,85 @@ test('preserva registros anteriores e mantém todas as rotinas visíveis', async
   await expect(page.getByRole('heading',{name:'Rotina anterior hoje',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toHaveCount(0);
 });
+
+test('painel vazio cabe em uma tela e apenas a lista longa rola',async({page},info)=>{
+  const sizes=info.project.name==='mobile'?[[360,640],[390,844]]:[[1280,900]];
+  for(const [width,height] of sizes){
+    await page.setViewportSize({width,height});
+    await page.goto('/');
+    await page.evaluate(()=>localStorage.removeItem('rotinas:v1'));
+    await page.reload();
+    const panel=page.getByTestId('routine-scroll');
+    await expect(page.getByTestId('dashboard-viewport')).toBeVisible();
+    await expect(page.getByTestId('empty-state')).toBeVisible();
+    await expect(page.getByRole('button',{name:'+ Nova rotina',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Usar sugestão: Idiomas',exact:true})).toBeVisible();
+    const emptyMetrics=await panel.evaluate(e=>({client:e.clientHeight,scroll:e.scrollHeight}));
+    expect(emptyMetrics.scroll).toBeLessThanOrEqual(emptyMetrics.client+2);
+    const fixed=async()=>page.evaluate(()=>({viewport:innerHeight,doc:document.documentElement.scrollHeight,
+      header:document.querySelector('[data-testid="dashboard-header"]')?.getBoundingClientRect().top,
+      footer:document.querySelector('[data-testid="dashboard-footer"]')?.getBoundingClientRect().bottom,
+      pageY:scrollY}));
+    const before=await fixed();
+    expect(before.doc).toBeLessThanOrEqual(before.viewport+1);
+    expect(before.footer).toBeLessThanOrEqual(before.viewport+1);
+    await page.evaluate(()=>{
+      const day=new Date().getDay();
+      localStorage.setItem('rotinas:v1',JSON.stringify(Array.from({length:12},(_,i)=>({
+        id:'layout-'+i,title:'Rotina '+(i+1),days:[day],time:String(i+7).padStart(2,'0')+':00',duration:30,reminder:5,exported:false
+      }))));
+    });
+    await page.reload();
+    await expect(page.getByRole('heading',{name:'Rotina 1',exact:true})).toBeVisible();
+    const populated=await panel.evaluate(e=>({client:e.clientHeight,scroll:e.scrollHeight}));
+    expect(populated.scroll).toBeGreaterThan(populated.client+100);
+    const start=await fixed();
+    await panel.evaluate(e=>{e.scrollTop=e.scrollHeight;});
+    await expect.poll(()=>panel.evaluate(e=>e.scrollTop)).toBeGreaterThan(100);
+    const after=await fixed();
+    expect(after.header).toBeCloseTo(start.header!,0);
+    expect(after.footer).toBeCloseTo(start.footer!,0);
+    expect(after.pageY).toBe(0);
+    expect(after.doc).toBeLessThanOrEqual(after.viewport+1);
+    const last=await page.getByRole('heading',{name:'Rotina 12',exact:true}).boundingBox();
+    const box=await panel.boundingBox();
+    expect(last!.y).toBeGreaterThanOrEqual(box!.y-1);
+    expect(last!.y+last!.height).toBeLessThanOrEqual(box!.y+box!.height+1);
+    const create=page.getByRole('button',{name:'+ Nova rotina',exact:true});
+    await create.click();
+    const sheet=page.getByTestId('routine-editor-sheet');
+    await expect(sheet).toBeVisible();
+    const sheetBox=await sheet.boundingBox();
+    if(info.project.name==='mobile'){
+      expect(sheetBox!.y).toBeGreaterThan(0);
+      expect(sheetBox!.y+sheetBox!.height).toBeCloseTo(height,0);
+    }
+    const save=page.getByRole('button',{name:'Salvar rotina',exact:true});
+    await expect(save).toBeVisible();
+    const saveBox=await save.boundingBox();
+    expect(saveBox!.y+saveBox!.height).toBeLessThanOrEqual(height+1);
+    if(info.project.name==='desktop'){
+      for(let i=0;i<28;i++){await page.keyboard.press('Tab');expect(await page.evaluate(()=>!!document.activeElement?.closest('[role="dialog"]'))).toBeTruthy();}
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await expect(create).toBeFocused();
+    }else{
+      await page.getByRole('button',{name:'Cancelar criação',exact:true}).tap();
+      await expect(sheet).toHaveCount(0);
+    }
+  }
+});
+test('tela pequena mantém rolagem acessível e ação alcançável',async({page})=>{
+  await page.setViewportSize({width:320,height:568});
+  await page.goto('/');
+  const fallback=page.getByTestId('dashboard-fallback');
+  await expect(fallback).toBeVisible();
+  await expect(page.getByTestId('empty-state')).toBeVisible();
+  const create=page.getByRole('button',{name:'+ Nova rotina',exact:true});
+  await create.scrollIntoViewIfNeeded();
+  await create.click();
+  await expect(page.getByRole('dialog',{name:'Nova rotina'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Salvar rotina',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Cancelar criação',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Nova rotina'})).toHaveCount(0);
+});

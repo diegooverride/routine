@@ -89,9 +89,24 @@ export default function App() {
   const [now,setNow]=useState(()=>new Date());
   const [focusedAction,setFocusedAction]=useState('');
   const lock=useRef(false);
-  const {width}=useWindowDimensions();
+  const {width,height,fontScale}=useWindowDimensions();
+  const [webViewportHeight,setWebViewportHeight]=useState<number|null>(null);
+  const availableHeight=webViewportHeight??height;
   const wide=width>=880;
   const roomy=width>=390;
+  const compactHeight=availableHeight<700;
+  // Keep the dashboard accessible on short viewports, landscape and large text.
+  const fallback=availableHeight<580||width<330||fontScale>1.2;
+  const webHeightStyle:ViewStyle|undefined=Platform.OS==='web'?{height:availableHeight,maxHeight:availableHeight,width:'100%'}:undefined;
+  useEffect(()=>{
+    if(Platform.OS!=='web'||typeof window==='undefined')return;
+    const viewport=window.visualViewport;
+    const sync=()=>setWebViewportHeight(Math.floor(viewport?.height||window.innerHeight));
+    sync();
+    window.addEventListener('resize',sync);
+    viewport?.addEventListener('resize',sync);
+    return ()=>{window.removeEventListener('resize',sync);viewport?.removeEventListener('resize',sync);};
+  },[]);
 
   useEffect(()=>{
     let active=true;
@@ -247,51 +262,30 @@ export default function App() {
     </View>;
   }
 
-  return <SafeAreaView style={s.safe}>
-    <StatusBar style="dark"/>
-    <ScrollView contentContainerStyle={[s.page,wide&&s.pageWide]} keyboardShouldPersistTaps="handled">
-      <View style={s.shell}>
-        <View style={s.top}>
-          <Image accessibilityLabel="Símbolo RhythmWay" style={s.brandIcon} source={logo}/>
-          <View style={s.brandText}><Text style={s.brand}>RhythmWay</Text><Text style={s.slogan}>Find your rhythm. Your way.</Text></View>
-          {wide&&<View style={s.tag}><View style={s.tagDot}/><Text style={s.tagText}>SEU TEMPO, SEU RITMO</Text></View>}
-        </View>
-        <View style={[s.intro,wide&&s.introWide]}>
-          <View style={s.introCopy}>
-            <Text style={s.eyebrow}>{cap(dateLabel(now))}</Text>
-            <Text accessibilityRole="header" style={[s.headline,wide&&s.headlineWide]}>Seu ritmo, hoje.</Text>
-            <Text style={s.introText}>Reserve tempo para o que importa.</Text>
+  const routineContent=<>
+    {notice!==''&&<View style={s.noticeBox}><Text accessibilityRole="alert" style={s.notice}>{notice}</Text></View>}
+    {error!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{error}</Text></View>}
+    {!ready?<View style={s.loading}><ActivityIndicator color={P.green}/><Text style={s.helper}>Carregando suas rotinas...</Text></View>
+      :saved.length===0?<View style={s.emptyCenter} testID="empty-state"><View style={[s.empty,compactHeight&&s.emptyCompact]}>
+        <View style={[s.emptyVisual,compactHeight&&s.emptyVisualCompact]}><ProgressMark inverse/></View>
+        <Text accessibilityRole="header" style={s.emptyTitle}>Seu primeiro passo começa aqui.</Text>
+        <Text style={s.emptyText}>Reserve alguns minutos para você. Escolha uma ideia ou crie sua própria rotina.</Text>
+        <View style={s.emptySuggestions}>
+          <Text style={s.eyebrow}>EXPERIMENTE UMA IDEIA</Text>
+          <View style={s.suggestionRow}>
+            {ROUTINE_PRESETS.map(preset=><Pressable key={preset.key} accessibilityRole="button"
+              accessibilityLabel={'Usar sugestão: '+preset.label} onPress={()=>openForm(preset)}
+              onFocus={()=>setFocusedAction('preset-'+preset.key)} onBlur={()=>setFocusedAction('')}
+              style={({pressed})=>[s.suggestion,(!roomy||fallback)&&s.suggestionCompact,focusedAction==='preset-'+preset.key&&s.focused,pressed&&s.pressed]}>
+              <View style={s.suggestionIcon}><PresetMark kind={preset.key}/></View>
+              <Text style={s.suggestionTitle}>{preset.label}</Text>
+              <Text style={s.suggestionMeta}>{durationLabel(preset.duration)}</Text>
+            </Pressable>)}
           </View>
-          <Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={[s.createButton,wide&&s.createButtonWide]}/>
         </View>
-
-        <View style={[s.layout,wide&&s.layoutWide]}>
-          <View style={s.list}>
-            <View style={s.listHeading}>
-              <Text accessibilityRole="header" style={s.title}>Minhas rotinas</Text>
-              <View style={s.countBadge}><Text style={s.count}>{saved.length}</Text></View>
-            </View>
-            {notice!==''&&<View style={s.noticeBox}><Text accessibilityRole="alert" style={s.notice}>{notice}</Text></View>}
-            {error!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{error}</Text></View>}
-            {!ready?<View style={s.loading}><ActivityIndicator color={P.green}/><Text style={s.helper}>Carregando suas rotinas...</Text></View>
-              :saved.length===0?<View style={s.empty}>
-                <View style={s.emptyVisual}><ProgressMark inverse/></View>
-                <Text accessibilityRole="header" style={s.emptyTitle}>Seu primeiro passo começa aqui.</Text>
-                <Text style={s.emptyText}>Reserve alguns minutos para você. Escolha uma sugestão ou crie a sua própria rotina.</Text>
-                <View style={s.emptySuggestions}>
-                  <Text style={s.eyebrow}>EXPERIMENTE UMA IDEIA</Text>
-                  {ROUTINE_PRESETS.map(preset=><Pressable key={preset.key} accessibilityRole="button"
-                    accessibilityLabel={'Usar sugestão: '+preset.label} onPress={()=>openForm(preset)}
-                    onFocus={()=>setFocusedAction('preset-'+preset.key)} onBlur={()=>setFocusedAction('')}
-                    style={({pressed})=>[s.suggestion,focusedAction==='preset-'+preset.key&&s.focused,pressed&&s.pressed]}>
-                    <View style={s.suggestionIcon}><PresetMark kind={preset.key}/></View>
-                    <View style={s.suggestionText}><Text style={s.suggestionTitle}>{preset.label}</Text><Text style={s.suggestionMeta}>{preset.description}</Text></View>
-                    <Text style={s.suggestionArrow}>+</Text>
-                  </Pressable>)}
-                </View>
-                <Text style={s.emptyHint}>As sugestões são editáveis. Nada é salvo automaticamente.</Text>
-              </View>:<>
-                {todayRoutines.length>0&&<View style={s.routineGroup}>
+        <Text style={s.emptyHint}>Sugestões editáveis. Nada é salvo automaticamente.</Text>
+      </View></View>:<>
+        {todayRoutines.length>0&&<View style={s.routineGroup}>
                   <View style={s.groupHeader}><View style={s.groupMark}/><Text accessibilityRole="header" style={s.groupTitle}>Hoje</Text><Text style={s.groupCount}>{todayRoutines.length} {todayRoutines.length===1?'rotina':'rotinas'}</Text></View>
                   {todayRoutines.map(renderRoutine)}
                 </View>}
@@ -299,9 +293,36 @@ export default function App() {
                   <View style={s.groupHeader}><View style={[s.groupMark,s.groupMarkOther]}/><Text accessibilityRole="header" style={s.groupTitle}>Próximos dias</Text><Text style={s.groupCount}>{otherRoutines.length} {otherRoutines.length===1?'rotina':'rotinas'}</Text></View>
                   {otherRoutines.map(renderRoutine)}
                 </View>}
-              </>}
-          </View>
-          {wide&&<View style={s.aside}>
+
+      </>}
+  </>;
+
+  const dashboard=<View style={[s.shell,!fallback&&s.shellFixed]}>
+    <View style={s.top} testID="dashboard-header">
+      <Image accessibilityLabel="Símbolo RhythmWay" style={s.brandIcon} source={logo}/>
+      <View style={s.brandText}><Text style={s.brand}>RhythmWay</Text><Text style={s.slogan}>Find your rhythm. Your way.</Text></View>
+      {wide&&<View style={s.tag}><View style={s.tagDot}/><Text style={s.tagText}>SEU TEMPO, SEU RITMO</Text></View>}
+    </View>
+    <View style={[s.intro,wide&&s.introWide]}>
+      <View style={s.introCopy}>
+        <Text style={s.eyebrow}>{cap(dateLabel(now))}</Text>
+        <Text accessibilityRole="header" style={[s.headline,wide&&s.headlineWide]}>Seu ritmo, hoje.</Text>
+        <Text style={s.introText}>Reserve tempo para o que importa.</Text>
+      </View>
+      {wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={[s.createButton,s.createButtonWide]}/>}
+    </View>
+    <View style={[s.layout,wide&&s.layoutWide,!fallback&&s.layoutFixed]}>
+      <View style={[s.list,!fallback&&s.listFixed]}>
+        <View style={s.listHeading}>
+          <Text accessibilityRole="header" style={s.title}>Minhas rotinas</Text>
+          <View style={s.countBadge}><Text style={s.count}>{saved.length}</Text></View>
+        </View>
+        {fallback
+          ?<View style={s.fallbackContent}>{routineContent}</View>
+          :<ScrollView testID="routine-scroll" style={s.routineScroll} contentContainerStyle={s.routineScrollContent}
+            keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={saved.length>0}>{routineContent}</ScrollView>}
+      </View>
+      {wide&&<View style={s.aside}>
             <View style={s.featureCard}>
               <View style={s.featureTop}><View style={s.featureDot}/><Text style={s.featureKicker}>SEU RITMO, SEM PRESSA</Text></View>
               <Text accessibilityRole="header" style={s.featureTitle}>{todayRoutines.length?durationLabel(todayMinutes):'Um dia de cada vez.'}</Text>
@@ -314,24 +335,34 @@ export default function App() {
               <Text style={s.helper}>{Platform.OS==='web'?'Salve sua rotina no app e importe o arquivo .ics na agenda para receber o lembrete.':'Crie eventos recorrentes na agenda configurada no seu celular.'}</Text>
             </View>
           </View>}
-        </View>
-        <View style={s.footer}>
-          <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
-          <Text style={s.footerText}>RHYTHMWAY · V0.4</Text>
-          <Text style={s.footerCaption}>Tempo para o que importa.</Text>
-        </View>
+
+    </View>
+    <View style={s.footerArea} testID="dashboard-footer">
+      {!wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={s.createButton}/>}
+      <View style={s.footer}>
+        <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
+        <Text style={s.footerText}>RHYTHMWAY · V0.5</Text>
+        {wide&&<Text style={s.footerCaption}>Tempo para o que importa.</Text>}
       </View>
-    </ScrollView>
+    </View>
+  </View>;
+
+  return <SafeAreaView style={[s.safe,webHeightStyle]}>
+    <StatusBar style="dark"/>
+    {fallback
+      ?<ScrollView testID="dashboard-fallback" contentContainerStyle={[s.page,wide&&s.pageWide]} keyboardShouldPersistTaps="handled">{dashboard}</ScrollView>
+      :<View testID="dashboard-viewport" style={[s.page,s.pageFixed,wide&&s.pageWide]}>{dashboard}</View>}
     <Modal accessibilityLabel="Nova rotina" transparent animationType="none" visible={formOpen} onRequestClose={closeForm}>
-      <KeyboardAvoidingView style={[s.modalBackdrop,wide&&s.modalBackdropWide]} behavior={Platform.OS==='ios'?'padding':undefined}>
-        <SafeAreaView style={[s.modal,wide&&s.modalWide]}>
+      <KeyboardAvoidingView style={[s.modalBackdrop,wide&&s.modalBackdropWide,webHeightStyle]} behavior={Platform.OS==='ios'?'padding':undefined}>
+        <SafeAreaView testID="routine-editor-sheet" style={[s.modal,wide&&s.modalWide]}>
+          {!wide&&<View style={s.sheetHandleArea}><View style={s.sheetHandle}/></View>}
           <View style={s.modalHeader}>
             <View style={s.modalHeaderCopy}><Text style={s.eyebrow}>ORGANIZE SEU TEMPO</Text><Text accessibilityRole="header" style={s.modalTitle}>Nova rotina</Text></View>
             <Pressable accessibilityRole="button" accessibilityLabel="Cancelar criação" accessibilityState={{disabled:busy}} onPress={closeForm} disabled={busy}
               onFocus={()=>setFocusedAction('cancel')} onBlur={()=>setFocusedAction('')}
               style={({pressed})=>[s.cancelButton,focusedAction==='cancel'&&s.textFocused,pressed&&s.pressed]}><Text style={s.cancelText}>Cancelar</Text></Pressable>
           </View>
-          <ScrollView style={s.modalScroll} contentContainerStyle={s.modalBody} keyboardShouldPersistTaps="handled">
+          <ScrollView testID="routine-editor-scroll" style={s.modalScroll} contentContainerStyle={s.modalBody} keyboardShouldPersistTaps="handled">
             <Text style={s.modalIntro}>Escolha o que fazer, quando fazer e o tempo que você quer reservar.</Text>
             <Field label="Atividade">
               <TextInput accessibilityLabel="Atividade" placeholder="Ex.: Ler um livro" placeholderTextColor="#657786" style={s.input}
@@ -373,7 +404,7 @@ export default function App() {
             </View>}
             <Text style={s.helper}>{Platform.OS==='web'?'No navegador, salve a atividade localmente e depois baixe o arquivo .ics para importar na agenda.':'Você escolhe a agenda em que o app criará os eventos recorrentes.'}</Text>
           </ScrollView>
-          <View style={s.modalFooter}>
+          <View testID="routine-editor-footer" style={s.modalFooter}>
             {formError!==''&&<Text accessibilityRole="alert" style={s.error}>{formError}</Text>}
             {formNotice!==''&&<Text accessibilityRole="alert" style={s.notice}>{formNotice}</Text>}
             <Button label={busy?'Salvando…':Platform.OS==='web'?'Salvar rotina':selected?'Salvar na agenda':'Escolher agenda'} onPress={save} disabled={busy||!ready}/>
@@ -386,54 +417,64 @@ export default function App() {
 
 const s=StyleSheet.create({
   safe:{flex:1,backgroundColor:P.bg},
-  page:{alignItems:'center',paddingHorizontal:18,paddingTop:20,paddingBottom:32},
-  pageWide:{paddingHorizontal:32,paddingTop:30},
+  page:{alignItems:'center',paddingHorizontal:16,paddingTop:12,paddingBottom:10},
+  pageFixed:{flex:1,minHeight:0},
+  pageWide:{paddingHorizontal:32,paddingTop:22,paddingBottom:14},
   shell:{width:'100%',maxWidth:1160},
+  shellFixed:{flex:1,minHeight:0},
   top:{flexDirection:'row',alignItems:'center',gap:11},
-  brandIcon:{width:46,height:46,borderRadius:12},
+  brandIcon:{width:40,height:40,borderRadius:10},
   brandText:{flex:1,minWidth:0},
-  brand:{color:P.ink,fontSize:24,fontWeight:'800',letterSpacing:-.8},
+  brand:{color:P.ink,fontSize:22,fontWeight:'800',letterSpacing:-.8},
   slogan:{color:P.muted,fontSize:12,lineHeight:17,marginTop:1},
   tag:{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:P.white,borderColor:P.line,borderWidth:1,borderRadius:30,paddingHorizontal:14,paddingVertical:10},
   tagDot:{width:8,height:8,borderRadius:4,backgroundColor:P.teal},
   tagText:{color:P.green,fontSize:10,fontWeight:'800',letterSpacing:1.2},
-  intro:{marginTop:24,marginBottom:22,gap:14},
-  introWide:{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',marginTop:42,marginBottom:34},
+  intro:{marginTop:15,marginBottom:17,gap:10},
+  introWide:{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',marginTop:25,marginBottom:23},
   introCopy:{flex:1,minWidth:0},
   eyebrow:{color:P.green,fontSize:12,fontWeight:'800',letterSpacing:.6},
-  headline:{color:P.ink,fontWeight:'900',fontSize:34,lineHeight:39,letterSpacing:-1.4,marginTop:5},
-  headlineWide:{fontSize:43,lineHeight:50,letterSpacing:-1.8},
-  introText:{color:P.muted,fontSize:15,lineHeight:22,marginTop:5},
+  headline:{color:P.ink,fontWeight:'900',fontSize:29,lineHeight:34,letterSpacing:-1.1,marginTop:2},
+  headlineWide:{fontSize:37,lineHeight:43,letterSpacing:-1.6},
+  introText:{color:P.muted,fontSize:14,lineHeight:20,marginTop:3},
   createButton:{minHeight:54},
   createButtonWide:{minWidth:180,paddingHorizontal:24},
-  layout:{gap:24},
-  layoutWide:{flexDirection:'row',alignItems:'flex-start'},
-  list:{flex:1,minWidth:0,gap:14},
-  listHeading:{flexDirection:'row',alignItems:'center',gap:10,marginBottom:2},
-  title:{color:P.ink,fontSize:25,fontWeight:'800',letterSpacing:-.7},
+  layout:{gap:20},
+  layoutFixed:{flex:1,minHeight:0},
+  layoutWide:{flexDirection:'row',alignItems:'stretch'},
+  list:{flex:1,minWidth:0,gap:8},
+  listFixed:{flex:1,minHeight:0},
+  routineScroll:{flex:1,minHeight:0},
+  routineScrollContent:{flexGrow:1,paddingBottom:2,gap:10},
+  fallbackContent:{gap:10,paddingBottom:5},
+  listHeading:{flexDirection:'row',alignItems:'center',gap:9,marginBottom:2},
+  title:{color:P.ink,fontSize:22,fontWeight:'800',letterSpacing:-.6},
   countBadge:{minWidth:32,height:30,paddingHorizontal:10,borderRadius:15,backgroundColor:P.soft,alignItems:'center',justifyContent:'center'},
   count:{color:P.green,fontWeight:'800',fontSize:14},
   loading:{padding:28,alignItems:'center',gap:8},
-  empty:{backgroundColor:P.white,borderWidth:1,borderColor:P.line,borderRadius:20,padding:20},
-  emptyVisual:{width:54,height:54,borderRadius:16,backgroundColor:P.ink,alignItems:'center',justifyContent:'center',marginBottom:16},
+  emptyCenter:{flexGrow:1,justifyContent:'center',alignItems:'center'},
+  empty:{width:'100%',maxWidth:560,backgroundColor:P.white,borderWidth:1,borderColor:P.line,borderRadius:20,padding:15,alignItems:'center'},
+  emptyCompact:{padding:12},
+  emptyVisual:{width:44,height:44,borderRadius:13,backgroundColor:P.ink,alignItems:'center',justifyContent:'center',marginBottom:8},
+  emptyVisualCompact:{width:38,height:38,borderRadius:11,marginBottom:6},
   progressMark:{width:27,height:24,flexDirection:'row',justifyContent:'center',alignItems:'flex-end',gap:4},
   progressBar:{width:5,borderRadius:2},
   bookMark:{width:21,height:22,borderRadius:3,borderWidth:2,borderColor:P.green,flexDirection:'row',alignItems:'stretch'},
   bookSpine:{width:4,borderRightWidth:1,borderRightColor:P.green},
   bookLines:{flex:1,justifyContent:'center',gap:3,paddingHorizontal:2},
   bookLine:{height:1.5,borderRadius:1,backgroundColor:P.green},
-  emptyTitle:{fontSize:23,lineHeight:28,color:P.ink,fontWeight:'800',letterSpacing:-.5,maxWidth:390},
-  emptyText:{fontSize:15,lineHeight:22,color:P.muted,marginTop:8,maxWidth:480},
-  emptySuggestions:{marginTop:25,gap:9},
-  suggestion:{flexDirection:'row',alignItems:'center',gap:12,minHeight:68,padding:10,borderRadius:13,borderWidth:1,borderColor:P.outline,backgroundColor:P.bg},
-  suggestionIcon:{width:40,height:40,borderRadius:10,backgroundColor:P.soft,alignItems:'center',justifyContent:'center'},
-  suggestionGlyph:{color:P.green,fontWeight:'800',fontSize:22},
-  suggestionText:{flex:1,minWidth:0,gap:4},
-  suggestionTitle:{color:P.ink,fontSize:16,fontWeight:'800'},
-  suggestionMeta:{color:P.muted,fontSize:13,lineHeight:18},
-  suggestionArrow:{color:P.green,fontSize:23,fontWeight:'700',marginHorizontal:4},
-  emptyHint:{fontSize:12,lineHeight:18,color:P.muted,marginTop:14},
-  routineGroup:{gap:12,marginBottom:12},
+  emptyTitle:{fontSize:22,lineHeight:26,color:P.ink,fontWeight:'800',letterSpacing:-.4,maxWidth:390,textAlign:'center'},
+  emptyText:{fontSize:14,lineHeight:20,color:P.muted,marginTop:6,maxWidth:480,textAlign:'center'},
+  emptySuggestions:{width:'100%',marginTop:14,gap:7,alignItems:'center'},
+  suggestionRow:{flexDirection:'row',flexWrap:'wrap',gap:6,width:'100%',justifyContent:'center'},
+  suggestion:{flex:1,minWidth:85,minHeight:83,paddingHorizontal:5,paddingVertical:7,borderRadius:11,borderWidth:1,borderColor:P.outline,backgroundColor:P.bg,alignItems:'center',justifyContent:'center',gap:3},
+  suggestionCompact:{minHeight:72,paddingVertical:5},
+  suggestionIcon:{width:30,height:30,borderRadius:8,backgroundColor:P.soft,alignItems:'center',justifyContent:'center'},
+  suggestionGlyph:{color:P.green,fontWeight:'800',fontSize:18},
+  suggestionTitle:{color:P.ink,fontSize:13,lineHeight:17,fontWeight:'800',textAlign:'center'},
+  suggestionMeta:{color:P.muted,fontSize:12,lineHeight:16,textAlign:'center'},
+  emptyHint:{fontSize:12,lineHeight:17,color:P.muted,marginTop:9,textAlign:'center'},
+  routineGroup:{gap:10,marginBottom:6},
   groupHeader:{flexDirection:'row',alignItems:'center',gap:8},
   groupMark:{height:10,width:10,borderRadius:5,backgroundColor:P.green},
   groupMarkOther:{backgroundColor:P.outline},
@@ -466,7 +507,7 @@ const s=StyleSheet.create({
   errorBox:{padding:12,backgroundColor:'#FFF5F0',borderRadius:12,borderLeftWidth:3,borderLeftColor:P.red},
   notice:{color:P.green,fontSize:13,lineHeight:20,fontWeight:'600'},
   error:{color:P.red,fontSize:13,lineHeight:20,fontWeight:'600'},
-  aside:{width:'31%',maxWidth:340,gap:14},
+  aside:{width:'31%',maxWidth:340,gap:14,alignSelf:'flex-start'},
   featureCard:{backgroundColor:P.ink,borderRadius:20,padding:22,gap:10},
   featureTop:{flexDirection:'row',gap:7,alignItems:'center'},
   featureDot:{width:8,height:8,borderRadius:4,backgroundColor:P.teal},
@@ -477,13 +518,16 @@ const s=StyleSheet.create({
   featureNextTitle:{fontSize:17,lineHeight:22,color:P.white,fontWeight:'800'},
   asideInfo:{backgroundColor:P.white,borderColor:P.line,borderWidth:1,borderRadius:16,padding:17,gap:6},
   asideTitle:{color:P.ink,fontSize:16,fontWeight:'800'},
-  footer:{borderTopWidth:1,borderColor:P.line,marginTop:26,paddingTop:20,flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'center',gap:8},
-  footerIcon:{width:21,height:21,borderRadius:5},
+  footerArea:{borderTopWidth:1,borderColor:P.line,paddingTop:10,marginTop:7,gap:7},
+  footer:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'center',gap:7},
+  footerIcon:{width:18,height:18,borderRadius:4},
   footerText:{color:P.muted,letterSpacing:.7,fontWeight:'700',fontSize:10},
   footerCaption:{color:P.muted,fontSize:11},
   modalBackdrop:{flex:1,backgroundColor:'rgba(5,22,36,.58)',justifyContent:'flex-end',alignItems:'center'},
   modalBackdropWide:{justifyContent:'center',padding:25},
-  modal:{width:'100%',height:'94%',backgroundColor:P.white,borderTopLeftRadius:24,borderTopRightRadius:24,overflow:'hidden'},
+  modal:{width:'100%',height:'92%',backgroundColor:P.white,borderTopLeftRadius:24,borderTopRightRadius:24,overflow:'hidden'},
+  sheetHandleArea:{height:13,alignItems:'center',justifyContent:'flex-end'},
+  sheetHandle:{width:38,height:4,borderRadius:2,backgroundColor:P.line},
   modalWide:{width:'100%',maxWidth:620,maxHeight:'94%',height:800,borderRadius:24},
   modalHeader:{paddingHorizontal:20,paddingVertical:17,borderBottomWidth:1,borderColor:P.line,flexDirection:'row',alignItems:'center',gap:12},
   modalHeaderCopy:{flex:1,minWidth:0},
