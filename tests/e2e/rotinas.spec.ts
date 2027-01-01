@@ -3,6 +3,9 @@ import {readFile} from 'node:fs/promises';
 test('cria rotina recorrente, exporta sem duplicar e exibe status real', async({page},info)=>{
   const press=async(name:string)=>{const target=page.getByRole('button',{name,exact:true}); if(info.project.name==='mobile')await target.tap();else await target.click();};
   await page.goto('/');
+  await expect(page.getByText('RhythmWay',{exact:true})).toBeVisible();
+  await expect(page.getByText('Find your rhythm. Your way.',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Símbolo RhythmWay no rodapé',{exact:true})).toBeVisible();
   await expect(page.getByText('Minhas rotinas')).toBeVisible();
   await press('Salvar rotina');
   await expect(page.getByText('Dê um nome para a atividade.')).toBeVisible();

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Rotinas",
+    "name": "RhythmWay",
     "slug": "rotinas",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,9 +12,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#051624",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -27,7 +26,7 @@
       [
         "expo-calendar",
         {
-          "calendarPermission": "Permita que Rotinas adicione atividades recorrentes e lembretes ao calendário que você escolher.",
+          "calendarPermission": "Permita que RhythmWay adicione atividades recorrentes e lembretes ao calendário que você escolher.",
           "remindersPermission": false
         }
       ]
