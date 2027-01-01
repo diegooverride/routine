@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chartSpec} from '../src/chartData.ts';
+import {chartSpec,trendPoints,trendSegments} from '../src/chartData.ts';
 import {occurrencesOn} from '../src/agenda.ts';
 import {makeIcs,nextRoutineStart} from '../src/routines.ts';
 import {emptyTracking,decodeTracking,ensureTrackingAnchors,effectiveRoutine,isComplete,canComplete,setCompletion,removeRoutineHistory,monthlyStats,progressTip,reviseRoutine,weeklyProgress,monthlyTrend} from '../src/tracking.ts';
@@ -168,4 +168,19 @@ test('modelos de exportação e visualização têm os mesmos dados agregados, s
   const empty=monthlyStats([],emptyTracking(),now,now);
   assert.equal(chartSpec('distribution',empty,[],emptyTracking(),now,now).rows[0].value,'—');
   assert.equal(chartSpec('trend',empty,[],emptyTracking(),now,now).rows[2].value,'—');
+});
+
+test('evolução usa coordenadas proporcionais, zero verdadeiro e lacunas sem linhas inventadas',()=>{
+  const now=day(2027,1,3,10),r={...daily,startsOn:'2026-11-01'};
+  const state=setCompletion(emptyTracking(),r,now,true,now);
+  const spec=chartSpec('trend',monthlyStats([r],state,now,now),[r],state,now,now);
+  const points=trendPoints(spec.rows,300,100);
+  assert.deepEqual(points.slice(0,2),[{x:50,y:100},{x:150,y:100}]);
+  assert.equal(points[2].x,250);assert.ok(Math.abs(points[2].y-100*2/3)<1e-9);
+  assert.equal(trendSegments(points).length,2);
+  const gap=spec.rows.map((row,i)=>i===1?{...row,denominator:0}:row);
+  const gapPoints=trendPoints(gap,300,100);
+  assert.equal(gapPoints[1].y,null);assert.equal(trendSegments(gapPoints).length,0);
+  const empty=chartSpec('trend',monthlyStats([],emptyTracking(),now,now),[],emptyTracking(),now,now);
+  assert.ok(trendPoints(empty.rows,300,100).every(p=>p.y===null));assert.equal(trendSegments(trendPoints(empty.rows,300,100)).length,0);
 });

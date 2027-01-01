@@ -3,7 +3,7 @@ import {Platform,Pressable,StyleSheet,Text,View,type StyleProp,type ViewStyle} f
 import {localDateKey,type Routine} from './routines';
 import {progressTip,type MonthlyStats,type TrackingState} from './tracking';
 
-import {CHART_MODES,CHART_COLORS,chartSpec,type ChartMode} from './chartData';
+import {CHART_MODES,CHART_COLORS,chartSpec,trendPoints,trendSegments,type ChartMode,type ChartSpec} from './chartData';
 import {downloadChart} from './chartExport';
 
 const P={ink:'#051624',muted:'#52636F',line:'#D5E0E5',outline:'#7B909C',green:'#00786D',teal:'#00AA99',soft:'#EDF5F4',white:'#FFFFFF',bg:'#F5F8FA'};
@@ -31,6 +31,36 @@ function Metric({label,value,id,accent=false,divider=false}:{label:string;value:
   </View>;
 }
 
+function TrendPlot({spec}:{spec:ChartSpec}){
+  const [width,setWidth]=useState(0),height=112;
+  const points=trendPoints(spec.rows,width,height),segments=trendSegments(points);
+  return <View style={s.visualArea} testID="trend-line-plot">
+    <View accessible={false} style={s.plotValues}>{spec.rows.map(row=><Text key={row.key} style={s.plotValue}>{row.value}</Text>)}</View>
+    <View style={s.plotRow}>
+      <View accessible={false} style={s.axisLabels}>{['100%','50%','0%'].map(label=><Text key={label} style={s.axisLabel}>{label}</Text>)}</View>
+      <View accessible={false} onLayout={e=>setWidth(e.nativeEvent.layout.width)} style={[s.trendPlot,{height}]}>
+        {[0,50,100].map(value=><View key={value} style={[s.gridLine,{top:height*(1-value/100)}]}/>)}
+        {width>0&&segments.map((line,i)=>{const dx=line.x2-line.x1,dy=line.y2-line.y1,length=Math.hypot(dx,dy);return <View key={i} testID="trend-line-segment" style={[s.trendSegment,{width:length,left:(line.x1+line.x2-length)/2,top:(line.y1+line.y2)/2,transform:[{rotate:(Math.atan2(dy,dx)*180/Math.PI)+'deg'}]}]}/>;})}
+        {width>0&&points.map((point,i)=>point.y!==null?<View key={i} testID="trend-line-point" style={[s.trendDot,{left:point.x-6,top:point.y-6}]}/>:null)}
+      </View>
+    </View>
+    <View accessible={false} style={s.plotLabels}>{spec.rows.map(row=><Text key={row.key} style={s.plotLabel}>{row.label.replace(' · parcial','*')}</Text>)}</View>
+  </View>;
+}
+function WeeklyPlot({spec}:{spec:ChartSpec}){
+  return <View style={s.visualArea}>
+    <View style={s.plotRow}><View accessible={false} style={s.weekAxis}>{['100%','50%','0%'].map(label=><Text key={label} style={s.axisLabel}>{label}</Text>)}</View>
+      <View accessible={false} style={s.columns}>
+        <View style={s.weekGrid}>{[0,50,100].map(value=><View key={value} style={[s.gridLine,{top:110*(1-value/100)}]}/>)}</View>
+        {spec.rows.map(row=><View key={row.key} style={s.column}>
+          <Text style={s.columnValue}>{row.value.replace(' feitas','')}</Text>
+          <View style={[s.columnTrack,!row.denominator&&{backgroundColor:'transparent'}]}>{row.denominator>0&&row.parts.filter(part=>part.count>0).map((part,i)=><View key={i} style={{height:(part.count/row.denominator*100+'%') as `${number}%`,backgroundColor:part.color}}/>)}</View>
+          <Text style={s.columnLabel}>{row.label.replace(' · parcial','*')}</Text>
+        </View>)}
+      </View>
+    </View>
+  </View>;
+}
 function Charts({stats,routines,tracking,month,now}:{stats:MonthlyStats;routines:readonly Routine[];tracking:TrackingState;month:Date;now:Date}){
   const [mode,setMode]=useState<ChartMode>('distribution'),[exportMessage,setExportMessage]=useState('');
   const spec=chartSpec(mode,stats,routines,tracking,month,now);
@@ -46,23 +76,20 @@ function Charts({stats,routines,tracking,month,now}:{stats:MonthlyStats;routines
     {Platform.OS!=='web'&&<Text style={s.helper}>A exportação de imagem está disponível na versão web.</Text>}
     <View testID={mode==='weeks'?'weekly-progress-chart':mode==='trend'?'monthly-trend-chart':'distribution-chart'} style={s.chartBody}>
       <Text accessibilityRole="header" style={s.chartTitle}>{spec.title}</Text>
-      <Text style={s.helper}>{spec.description}</Text>
       <View style={s.legend}>{spec.legend.map(item=><View key={item.label} style={s.legendItem}><View style={[s.legendDot,{backgroundColor:item.color}]}/><Text style={s.helper}>{item.label}{item.count!==undefined?' · '+item.count:''}</Text></View>)}</View>
       {isDistribution?spec.rows.map(row=><View key={row.key} style={s.chartRow}>
         <View style={s.chartRowHead}><Text style={s.chartLabel}>{row.label}</Text><Text style={s.chartCount}>{row.value}</Text></View>
         <View accessible={false} style={[s.stack,s.distributionRail]}>{row.denominator>0&&row.parts.filter(p=>p.count>0).map((part,i)=><View key={i} style={{flex:part.count,backgroundColor:part.color}}/>)}</View>
         <Text style={s.chartNote}>{row.note}</Text>
       </View>):<>
-        <View accessible={false} style={s.columns}>{spec.rows.map(row=><View key={row.key} style={s.column}>
-          <Text style={s.columnValue}>{row.value.replace(' feitas','')}</Text>
-          <View style={[s.columnTrack,!row.denominator&&{backgroundColor:"transparent"}]}>{row.denominator>0&&row.parts.filter(part=>part.count>0).map((part,i)=><View key={i} style={{height:(part.count/row.denominator*100+'%') as `${number}%`,backgroundColor:part.color}}/>)}</View>
-          <Text style={s.columnLabel}>{row.label.replace(' · parcial','*')}</Text>
-        </View>)}</View>
+        {mode==='trend'?<TrendPlot spec={spec}/>:<WeeklyPlot spec={spec}/>}
+        {spec.rows.some(row=>row.label.includes('parcial'))&&<Text style={s.chartNote}>* Período atual, até agora.</Text>}
         {spec.rows.map(row=><View key={row.key} testID={row.key} style={s.chartRow}>
           <View style={s.chartRowHead}><Text style={s.chartLabel}>{row.label}</Text><Text style={s.chartCount}>{row.value}</Text></View>
           <Text style={s.chartNote}>{row.note}</Text>
         </View>)}
       </>}
+      <Text style={s.helper}>{spec.description}</Text>
     </View>
   </View>;
 }
@@ -154,17 +181,31 @@ const s=StyleSheet.create({
   chartTabText:{fontSize:12,fontWeight:'700',color:P.green},
   chartTabTextSelected:{color:P.white},
   chartBody:{gap:9},
-  columns:{height:164,flexDirection:'row',gap:6,alignItems:'flex-end',paddingTop:4},
+  visualArea:{borderRadius:16,backgroundColor:'#F5FAF9',padding:8,gap:7},
+  plotRow:{flexDirection:'row',alignItems:'flex-start',gap:4},
+  axisLabels:{width:34,height:112,justifyContent:'space-between',alignItems:'flex-start'},
+  weekAxis:{width:34,height:110,marginTop:26,justifyContent:'space-between'},
+  axisLabel:{fontSize:10,color:P.muted},
+  trendPlot:{flex:1,position:'relative',minWidth:0},
+  gridLine:{position:'absolute',left:0,right:0,height:1,backgroundColor:'#DDE8EA'},
+  trendSegment:{position:'absolute',height:3,borderRadius:2,backgroundColor:P.green},
+  trendDot:{position:'absolute',width:12,height:12,borderRadius:6,backgroundColor:P.green,borderWidth:2,borderColor:'#FFFFFF'},
+  plotValues:{flexDirection:'row',paddingLeft:38},
+  plotValue:{flex:1,textAlign:'center',fontSize:13,fontWeight:'800',color:P.green},
+  plotLabels:{flexDirection:'row',paddingLeft:38},
+  plotLabel:{flex:1,textAlign:'center',fontSize:10,color:P.muted},
+  columns:{flex:1,height:164,flexDirection:'row',gap:4,alignItems:'flex-end',paddingTop:4,position:'relative'},
+  weekGrid:{position:'absolute',top:26,left:0,right:0,height:110},
   column:{flex:1,minWidth:0,alignItems:'center',gap:4},
-  columnTrack:{height:110,width:'65%',maxWidth:64,backgroundColor:CHART_COLORS.empty,flexDirection:'column-reverse',overflow:'hidden',borderRadius:5},
-  columnValue:{fontSize:11,fontWeight:'800',color:P.green,textAlign:'center'},
-  columnLabel:{fontSize:10,color:P.muted,textAlign:'center',minHeight:28},
-  distributionRail:{height:24,borderRadius:6},
+  columnTrack:{height:110,width:'70%',maxWidth:36,backgroundColor:CHART_COLORS.empty,flexDirection:'column-reverse',overflow:'hidden',borderRadius:9},
+  columnValue:{height:18,fontSize:11,fontWeight:'800',color:P.green,textAlign:'center'},
+  columnLabel:{fontSize:10,color:P.muted,textAlign:'center',height:24},
+  distributionRail:{height:29,borderRadius:16},
   chartTitle:{fontSize:16,lineHeight:22,fontWeight:'800',color:P.ink},
-  legend:{flexDirection:'row',flexWrap:'wrap',gap:10},
-  legendItem:{flexDirection:'row',alignItems:'center',gap:5},
+  legend:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  legendItem:{flexDirection:'row',alignItems:'center',gap:5,backgroundColor:'#F5F8FA',paddingHorizontal:8,paddingVertical:3,borderRadius:12},
   legendDot:{width:10,height:10,borderRadius:3},
-  chartRow:{gap:4,paddingVertical:5},
+  chartRow:{gap:3,paddingVertical:7,borderBottomWidth:1,borderColor:'#E9F0F1'},
   chartRowHead:{flexDirection:'row',justifyContent:'space-between',gap:6},
   chartLabel:{fontSize:13,fontWeight:'700',color:P.ink,flexShrink:1},
   chartCount:{fontSize:13,fontWeight:'800',color:P.green,fontVariant:['tabular-nums']},

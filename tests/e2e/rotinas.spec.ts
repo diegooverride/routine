@@ -506,6 +506,8 @@ test('menu unificado e gráficos reais nas cinco visualizações',async({page},i
   await expect(trend.getByTestId('trend-2026-12')).toContainText('—');
   await expect(trend.getByTestId('trend-2027-01')).toContainText('33%');
   await expect(trend.getByTestId('trend-2027-01')).toContainText('1 de 3 ocorrências até agora');
+  await expect(page.getByTestId('trend-line-point')).toHaveCount(1);
+  await expect(page.getByTestId('trend-line-segment')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth+1));
 });
 
@@ -536,4 +538,26 @@ test('exporta apenas o gráfico selecionado como PNG local real',async({page},in
   await expect(page.getByTestId('distribution-chart')).toContainText('Nenhuma ocorrência planejada.');
   const [empty]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Exportar gráfico como PNG',exact:true}).click()]);
   expect(empty.suggestedFilename()).toBe('rhythmway-progresso-2026-12-distribution.png');
+});
+
+test('linha da evolução distingue zero real de ausência de dados e exporta seus pontos',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-03T15:00:00Z'));
+  if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
+  await page.goto('/');
+  await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([{id:'trend',title:'Leitura',days:[0,1,2,3,4,5,6],time:'08:20',duration:25,reminder:5,startsOn:'2026-11-01'}])));
+  await page.reload();await page.getByTestId('completion-trend-2027-01-03').click();
+  await page.getByRole('button',{name:'Progresso',exact:true}).click();await page.getByRole('button',{name:'Evolução',exact:true}).click();
+  await expect(page.getByTestId('trend-line-point')).toHaveCount(3);
+  await expect(page.getByTestId('trend-line-segment')).toHaveCount(2);
+  await expect(page.getByTestId('trend-2026-11')).toContainText('0%');
+  await expect(page.getByTestId('trend-2027-01')).toContainText('33%');
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Exportar gráfico como PNG',exact:true}).click()]);
+  const png=await readFile((await download.path())!);
+  expect(png.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+  await page.getByRole('button',{name:'Período anterior',exact:true}).click();
+  await page.getByRole('button',{name:'Período anterior',exact:true}).click();
+  await expect(page.getByTestId('trend-line-point')).toHaveCount(1);
+  await expect(page.getByTestId('trend-line-segment')).toHaveCount(0);
+  await expect(page.getByTestId('trend-2026-11')).toContainText('0%');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth+1));
 });

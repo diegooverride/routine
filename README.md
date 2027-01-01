@@ -116,3 +116,9 @@ A interface `AdviceProvider.generate(input, signal?)` em `src/advice.ts` tem pro
 - Check-in à esquerda, horário em uma linha, título e metadados centrais, reticências no canto direito com as mesmas ações da agenda.
 - Resumo mensal compacto, três abas exclusivas: Distribuição (composição de todas as planejadas, inclusive futuras), Semanas (colunas empilhadas das elegíveis), Evolução (taxa dos três meses, com ausência indicada por —).
 - Exporta PNG do gráfico selecionado no navegador, gerado localmente com Canvas (1080 px de largura, altura conforme gráfico), título, período, legenda, valores e identidade RhythmWay. Não contém nomes/IDs de atividades nem faz requisição externa. Downloads dependem do suporte do navegador. A exportação de imagens no app nativo não está implementada; use a versão web.
+
+
+### v0.13 — gráficos mais leves
+- Reticências do cartão ligeiramente elevadas sem reduzir alvo de toque.
+- Distribuição e colunas semanais com formas arredondadas, legenda mais leve e escala visual de 0–100%. Evolução em linha com pontos proporcionais, sem ligar meses sem dados.
+- A imagem PNG acompanha os estilos e valores do gráfico exibido; nenhum dado de rotina é enviado para fora do aparelho. Dicas e demais fluxos permanecem como antes.

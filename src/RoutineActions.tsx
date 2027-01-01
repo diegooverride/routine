@@ -31,7 +31,7 @@ export function RoutineActions({routine,displayTitle,now,disabled,onEdit,onExpor
   const exportLabel=routine.calendarUpdateNeeded?'Baixar .ics atualizado':routine.exported?'Baixar .ics novamente':'Adicionar à minha agenda (.ics)';
   const trigger=<Pressable accessibilityRole="button" accessibilityLabel={'Opções de '+displayTitle} accessibilityState={{expanded:open}} {...(Platform.OS==='web'?{'aria-expanded':open}:{})}
       onPress={()=>{setOpen(v=>!v);setRemove(false);setInstructions(false);}} onFocus={event=>setFocus(Platform.OS!=='web'||(event.target as unknown as HTMLElement)?.matches?.(':focus-visible')===true)} onBlur={()=>setFocus(false)}
-      style={({pressed})=>[s.trigger,focus&&s.focus,pressed&&s.pressed]}><IconMark kind="dots"/></Pressable>;
+      style={({pressed})=>[s.trigger,focus&&s.focus,pressed&&s.pressed]}><View style={{transform:[{translateY:-5}]}}><IconMark kind="dots"/></View></Pressable>;
   return <View style={s.wrap}>{renderHeader(trigger)}{footer}
     {open&&<View style={s.menu} testID={'routine-options-'+routine.id}>
       <Row icon="edit" label="Editar rotina" disabled={disabled} onPress={onEdit}/>
