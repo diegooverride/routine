@@ -11,13 +11,35 @@ export type Day = (typeof DAYS)[number]['value'];
 export type Draft = { title: string; days: Day[]; time: string; duration: number; reminder: number };
 export type Routine = Draft & { id: string; calendarEventId?: string; calendarName?: string; exported?: boolean };
 export const DEFAULT_DRAFT: Draft = { title: '', days: [1,2,3,4,5], time: '08:00', duration: 30, reminder: 5 };
+export const DURATION_PRESETS = [10, 15, 20, 30, 45, 60] as const;
+export const MAX_DURATION_MINUTES = 1440;
+
+/** Accepts only whole positive minutes within the limit for saved routines. */
+export function parseDurationMinutes(value: string): number | undefined {
+  const raw = value.trim();
+  if (!/^\d+$/.test(raw)) return undefined;
+  const minutes = Number(raw);
+  return Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_DURATION_MINUTES ? minutes : undefined;
+}
+
+export type RoutinePreset = { key: 'reading' | 'movement' | 'language'; label: string; description: string; title: string; duration: number; days: Day[]; time: string };
+export const ROUTINE_PRESETS: RoutinePreset[] = [
+  { key: 'reading', label: 'Leitura', description: '30 min · segunda a sexta', title: 'Ler um livro', duration: 30, days: [1,2,3,4,5], time: '08:00' },
+  { key: 'movement', label: 'Movimento', description: '20 min · seg, qua e sex', title: 'Fazer exercícios', duration: 20, days: [1,3,5], time: '07:00' },
+  { key: 'language', label: 'Idiomas', description: '15 min · todos os dias', title: 'Praticar Duolingo', duration: 15, days: [1,2,3,4,5,6,0], time: '19:00' },
+];
+
+export function draftFromPreset(preset: RoutinePreset): Draft {
+  return { ...DEFAULT_DRAFT, title: preset.title, duration: preset.duration, days: [...preset.days], time: preset.time };
+}
+
 
 export function validate(draft: Draft): string | undefined {
   if (!draft.title.trim()) return 'Dê um nome para a atividade.';
   if (draft.title.trim().length > 100) return 'Use até 100 caracteres no nome.';
   if (!draft.days.length || draft.days.some(day => !DAYS.some(d => d.value === day))) return 'Escolha pelo menos um dia válido.';
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time)) return 'Informe um horário válido no formato HH:MM.';
-  if (!Number.isInteger(draft.duration) || draft.duration < 1 || draft.duration > 1440) return 'Escolha uma duração válida.';
+  if (!Number.isInteger(draft.duration) || draft.duration < 1 || draft.duration > MAX_DURATION_MINUTES) return 'Escolha uma duração válida.';
   if (!Number.isInteger(draft.reminder) || draft.reminder < 0 || draft.reminder > 1440) return 'Escolha um lembrete válido.';
 }
 export function nextStart(draft: Draft, now = new Date()): Date {

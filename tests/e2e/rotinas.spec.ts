@@ -7,6 +7,9 @@ test('cria rotina recorrente, exporta sem duplicar e exibe status real', async({
   await expect(page.getByText('Find your rhythm. Your way.',{exact:true})).toBeVisible();
   await expect(page.getByLabel('Símbolo RhythmWay no rodapé',{exact:true})).toBeVisible();
   await expect(page.getByText('Minhas rotinas')).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
+  await expect(page.getByText('Seu primeiro passo começa aqui.')).toBeVisible();
+  await press('+ Nova rotina');
   await press('Salvar rotina');
   await expect(page.getByText('Dê um nome para a atividade.')).toBeVisible();
   await page.getByRole('textbox',{name:'Atividade'}).fill('Ler um livro');
@@ -28,10 +31,81 @@ test('cria rotina recorrente, exporta sem duplicar e exibe status real', async({
   await expect(page.getByText('Arquivo preparado · importação não confirmada')).toBeVisible();
   const [again]=await Promise.all([page.waitForEvent('download'),press('Baixar .ics novamente')]);
   expect(again.suggestedFilename()).toBe('rotina-ler-um-livro.ics');
-  await expect(page.getByText('Ler um livro',{exact:true})).toHaveCount(1);
+  await expect(page.getByRole('heading',{name:'Ler um livro',exact:true})).toHaveCount(1);
   await page.reload();
-  await expect(page.getByText('Ler um livro',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Ler um livro',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'+ Nova rotina'})).toBeVisible();
   await press('+ Nova rotina');
   await expect(page.getByRole('textbox',{name:'Atividade'})).toBeVisible();
+});
+
+test('sugestões editáveis, duração personalizada e cancelamento seguro', async({page},info)=>{
+  const press=async(name:string)=>{const target=page.getByRole('button',{name,exact:true});if(info.project.name==='mobile')await target.tap();else await target.click();};
+  await page.goto('/');
+  await expect(page.getByText('Seu ritmo, hoje.')).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
+  await press('Usar sugestão: Movimento');
+  await expect(page.getByRole('dialog',{name:'Nova rotina'})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveValue('Fazer exercícios');
+  await expect(page.getByRole('button',{name:'20 min',exact:true})).toHaveAttribute('aria-pressed','true');
+  await press('Cancelar criação');
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
+  await expect(page.getByText('Seu primeiro passo começa aqui.')).toBeVisible();
+  await press('Usar sugestão: Idiomas');
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveValue('Praticar Duolingo');
+  await press('Outra');
+  const custom=page.getByRole('textbox',{name:'Duração personalizada (minutos)'});
+  for (const raw of ['', '0', '2.5', '1441']){
+    await custom.fill(raw);
+    await press('Salvar rotina');
+    await expect(page.getByText('Informe uma duração inteira de 1 a 1440 minutos.')).toBeVisible();
+    await expect(custom).toBeVisible();
+  }
+  await press('45 min');
+  await expect(custom).toHaveCount(0);
+  await press('Outra');
+  await expect(custom).toHaveValue('45');
+  await custom.fill('25');
+  await expect(page.getByText(/PRIMEIRA OCORRÊNCIA/)).toBeVisible();
+  await expect(page.getByText(/· 25 min$/)).toBeVisible();
+  await press('Salvar rotina');
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Praticar Duolingo',exact:true})).toBeVisible();
+  await expect(page.getByText('Todos os dias · 25 min')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
+  await expect(page.getByText('Todos os dias · 25 min')).toBeVisible();
+  const [download]=await Promise.all([page.waitForEvent('download'),press('Adicionar à minha agenda (.ics)')]);
+  const contents=await readFile((await download.path())!,'utf8');
+  expect(contents).toMatch(/DTSTART:\d{8}T190000/);
+  expect(contents).toMatch(/DTEND:\d{8}T192500/);
+  expect(contents).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU');
+});
+test('preserva registros anteriores e mantém todas as rotinas visíveis', async({page},info)=>{
+  const press=async(name:string)=>{const target=page.getByRole('button',{name,exact:true});if(info.project.name==='mobile')await target.tap();else await target.click();};
+  await page.goto('/');
+  await page.evaluate(()=>{
+    const today=new Date().getDay(), tomorrow=(today+1)%7;
+    localStorage.setItem('rotinas:v1',JSON.stringify([
+      {id:'v03-first',title:'Rotina anterior hoje',days:[today],time:'08:00',duration:30,reminder:5,exported:true},
+      {id:'v03-other',title:'Rotina anterior depois',days:[tomorrow],time:'09:00',duration:45,reminder:10,exported:false}
+    ]));
+  });
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Hoje',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Próximos dias',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rotina anterior hoje',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Atividade'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Baixar .ics novamente',exact:true})).toBeVisible();
+  await press('Detalhes e opções de Rotina anterior depois');
+  await press('Remover do RhythmWay');
+  await press('Cancelar remoção');
+  await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toBeVisible();
+  await press('Remover do RhythmWay');
+  await press('Confirmar remoção');
+  await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Rotina anterior hoje',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rotina anterior depois',exact:true})).toHaveCount(0);
 });
