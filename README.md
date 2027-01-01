@@ -1,16 +1,16 @@
-# Rotinas • v0.1
+# Rotinas • v0.2
 
 Uma ferramenta pessoal, simples e multiplataforma para reservar tempo na agenda. Uma atividade pode repetir todos os dias, de segunda a sexta ou apenas em dias selecionados, com hora, duração e lembrete.
 
-## O que a primeira versão faz
+## O que faz
 
 - Define nome, dias da semana, horário, duração e alerta.
 - Calcula a próxima ocorrência futura; não cria uma rotina com início no passado.
 - **Android/iOS:** solicita permissão do calendário do dispositivo, permite selecionar uma agenda editável (Google, iCloud ou local, conforme configurado) e cria eventos recorrentes com alarme. No Android, cada dia selecionado pode formar uma série semanal separada.
-- **Web:** salva a rotina no navegador e baixa um arquivo iCalendar (.ics) com recorrência e VALARM. Importe o arquivo no Google Calendar ou Apple Calendar, escolhendo a agenda de destino. O horário é local; revise o lembrete no calendário após importar. Não há sincronização automática via OAuth nesta versão.
+- **Web:** salva a rotina no navegador e permite baixar um arquivo iCalendar (.ics) com recorrência e VALARM. Importe o arquivo no Google Calendar ou Apple Calendar, escolhendo a agenda de destino. O horário é local; revise o lembrete no calendário após importar. Não há sincronização automática via OAuth nesta versão.
 - Guarda apenas os registros de rotinas localmente, sem login nem servidor. Remover um registro local não exclui uma série já criada na agenda.
 
-O calendário é responsável por emitir o alerta e por editar ou eliminar a série. Nenhum serviço externo recebe dados do app. Sincronização de registros entre dispositivos, acompanhamento de hábitos, compartilhamento e login estão fora do MVP.
+A v0.2 separa claramente salvar e importar, apresenta a próxima ocorrência, simplifica as opções de repetição e abre a lista de rotinas ao voltar ao app. O calendário é responsável por emitir o alerta e por editar ou eliminar a série. Nenhum serviço externo recebe dados do app. Sincronização de registros entre dispositivos, acompanhamento de hábitos, compartilhamento e login estão fora do MVP.
 
 ## Rodar
 
