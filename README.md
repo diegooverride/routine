@@ -1,4 +1,4 @@
-# RhythmWay • v0.7
+# RhythmWay • v0.8
 
 *Find your rhythm. Your way.*
 
@@ -11,6 +11,8 @@ Uma ferramenta pessoal, simples e multiplataforma para reservar tempo na agenda.
 - **Android/iOS:** solicita permissão do calendário do dispositivo, permite selecionar uma agenda editável (Google, iCloud ou local, conforme configurado) e cria eventos recorrentes com alarme. No Android, cada dia selecionado pode formar uma série semanal separada.
 - **Web:** salva a rotina no navegador e permite baixar um arquivo iCalendar (.ics) com recorrência e VALARM. Importe o arquivo no Google Calendar ou Apple Calendar, escolhendo a agenda de destino. O horário é local; revise o lembrete no calendário após importar. Não há sincronização automática via OAuth nesta versão.
 - Guarda apenas os registros de rotinas localmente, sem login nem servidor. Remover um registro local não exclui uma série já criada na agenda.
+
+A v0.8 separa Agenda e Progresso na navegação principal, mantém os cinco modos de calendário dentro de Agenda, compacta os cartões e melhora a rolagem do editor em viewports reduzidos pelo teclado. O painel mensal fica separado, com sua própria navegação. Não há mudanças no armazenamento das rotinas ou check-ins.
 
 A v0.7 inclui marcação manual de ocorrências como feitas e desfazer, sem login, IA ou serviços externos. A visão Progresso apresenta rotinas distintas, ocorrências planejadas, concluídas, em aberto, sem registro em dias encerrados e ainda programadas no mês. A taxa registrada parcial usa as ocorrências cujo horário já chegou mais as conclusões antecipadas no dia; horários futuros não entram no denominador. Ausência de marcação não significa falha. Rotinas que atravessam a meia-noite permanecem em aberto até o fim previsto. O histórico fica em `rotinas:tracking:v1`; registros antigos sem data inicial recebem uma âncora de acompanhamento no primeiro uso, sem inventar passado. Ao remover, o usuário escolhe manter o histórico anterior e a conclusão de hoje (se registrada), ou apagar o histórico local daquela rotina. A remoção não apaga séries na agenda externa. Nenhum título ou dado de conclusão é enviado a outro serviço.
 
@@ -79,3 +81,12 @@ Verificar em um Android e um iPhone com calendários de teste: leitura de 30 min
 ## Hospedagem web para teste
 
 A versão web é estática e não exige VPS. Na Vercel, importe este repositório e use o arquivo `vercel.json` (Node 24, `npm ci`, `npm run build:web`, saída `dist`). Para GitHub Pages, o branch `gh-pages` contém a exportação estática desta versão; ative Pages em Settings → Pages → Deploy from a branch → gh-pages → / (root). Reexporte o build para atualizar essa hospedagem. Não são necessários segredos nem banco de dados.
+
+## Preparação opcional de IA — desativada
+
+A interface `AdviceProvider.generate(input, signal?)` em `src/advice.ts` tem provider local determinístico, já usado pelas dicas, e adapter remoto opcional com transporte autenticado injetado. Nesta versão **não há login, backend, transporte ativo, chamadas ao provedor ou custo de IA**. O app funciona inteiramente com o provider local. O adapter falha fechado quando a flag ou URL não é válida, falta sessão ou consentimento explícito, o dispositivo está offline, ocorre timeout/cancelamento ou a resposta é inválida. Não há tentativas automáticas de repetição. O contrato remoto aceita apenas uma decisão estruturada entre ações permitidas; a mensagem é renderizada localmente, sem texto externo arbitrário.
+
+- Cliente (.env.example): `EXPO_PUBLIC_INSIGHTS_AI_ENABLED=false` e `EXPO_PUBLIC_INSIGHTS_AI_URL=` são valores públicos, nunca segredos. Não colocar chaves, tokens ou credenciais no bundle ou em variáveis EXPO_PUBLIC.
+- Futuro servidor (.env.example em `server/`): `AI_ENABLED=false`, `OPENAI_API_KEY=` (vazio), `AI_MODEL=gpt-6-luna` como placeholder configurável, sujeito à disponibilidade e decisão futura. Nenhum servidor está implementado ou publicado.
+- Antes de ativar: implementar serviço HTTPS próprio, autenticação/autorização, opt-in revogável verificado no servidor, limites por conta e orçamento, política de retenção e logs sem dados sensíveis. O servidor deve validar novamente categoria genérica escolhida pelo usuário e campos numéricos agregados; nunca receber títulos, IDs de rotinas, notas, dados de agenda ou conteúdo bruto. A chave de provedor fica exclusivamente no servidor. Não aceitar chamadas anônimas nem confiar apenas na flag cliente.
+- Os testes do adapter usam transporte mock; sem requisições reais ao provedor. A configuração pública sozinha não ativa IA sem a camada autenticada futura.

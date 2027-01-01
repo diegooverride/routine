@@ -32,14 +32,14 @@ function NavButton({label,accessibilityLabel,onPress}:{label:string;accessibilit
   </Pressable>;
 }
 
-export function PeriodNavigation({view,anchor,onPrevious,onNext,onToday}:{
-  view:TemporalView;anchor:Date;onPrevious:()=>void;onNext:()=>void;onToday:()=>void;
+export function PeriodNavigation({view,anchor,onPrevious,onNext,onToday,currentLabel='Hoje'}:{
+  view:TemporalView;anchor:Date;onPrevious:()=>void;onNext:()=>void;onToday:()=>void;currentLabel?:'Hoje'|'Este mês';
 }){
   return <View style={s.nav} testID="calendar-navigation">
     <NavButton label="‹" accessibilityLabel="Período anterior" onPress={onPrevious}/>
     <Text accessibilityRole="header" accessibilityLiveRegion="polite" testID="calendar-period" style={s.period}>{cap(periodLabel(view,anchor))}</Text>
     <NavButton label="›" accessibilityLabel="Próximo período" onPress={onNext}/>
-    <NavButton label="Hoje" accessibilityLabel="Ir para hoje" onPress={onToday}/>
+    <NavButton label={currentLabel} accessibilityLabel={currentLabel==='Hoje'?'Ir para hoje':'Ir para este mês'} onPress={onToday}/>
   </View>;
 }
 
@@ -55,7 +55,7 @@ function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle
     <View style={s.occContent}>
       <Text accessibilityRole="header" style={s.occTitle}>{item.routine.title}</Text>
       <Text style={s.occDetails}>{item.routine.duration} min · {item.routine.reminder===0?'lembrete na hora':'lembrete '+item.routine.reminder+' min antes'}</Text>
-      <View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>{complete?'Concluída':'Prevista'}</Text></View>
+      {!checkable&&<View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>{complete?'Concluída':'Prevista'}</Text></View>}
       {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
     </View>
   </View>;
@@ -110,8 +110,7 @@ export function AgendaPanel({view,anchor,today,routines,onSelectDate,narrow,trac
       <Text style={s.summaryText}>{month?'Selecione uma data para ver suas rotinas.':countText(total)+' no período.'}</Text>
     </View>
     {month&&<>{narrow?<ScrollView horizontal showsHorizontalScrollIndicator>{grid}</ScrollView>:grid}</>}
-    {routines.length===0?<View style={s.noRoutines}><Text style={s.noRoutinesTitle}>Nenhuma rotina cadastrada.</Text><Text style={s.summaryText}>Use Nova rotina para reservar seu primeiro horário.</Text></View>:null}
-    {month
+    {routines.length===0?<View style={s.noRoutines}><Text style={s.noRoutinesTitle}>Nenhuma rotina cadastrada.</Text><Text style={s.summaryText}>Use Nova rotina para reservar seu primeiro horário.</Text></View>:month
       ?<View style={s.selectedDay} accessibilityLiveRegion="polite"><DayGroup date={anchor} today={today} items={selectedItems} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/></View>
       :days.map(({date,items})=><DayGroup key={localDateKey(date)} date={date} today={today} items={items} tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={onToggle}/>)}
     <Text style={s.disclaimer}>Projeções das suas regras locais; conclusões são registradas manualmente. Não confirmamos importação na agenda. Gerencie as rotinas na Lista.</Text>

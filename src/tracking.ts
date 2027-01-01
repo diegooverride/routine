@@ -1,5 +1,6 @@
 import {addLocalDays,monthStart,occurrencesOn} from './agenda.ts';
 import {localDateKey,validate,type Routine} from './routines.ts';
+import {adviceInputFromStats,localAdvice} from './advice.ts';
 
 export const TRACKING_KEY='rotinas:tracking:v1';
 export type ArchivedRoutine={routine:Routine;endsOn:string;removedOn:string};
@@ -107,9 +108,5 @@ export function monthlyStats(routines:readonly Routine[],state:TrackingState,mon
   return {plannedRoutines:plannedIds.size,planned,completed,open,unrecorded,future,due,successRate:due?Math.round(completed/due*100):null,archivedRoutines:archiveIds.size};
 }
 export function progressTip(stats:MonthlyStats):string{
-  if(!stats.planned)return 'Escolha uma atividade curta e encaixe no momento do dia que já faz parte da sua rotina.';
-  if(stats.unrecorded>=2)return 'Se estiver difícil manter o ritmo, experimente diminuir a duração ou mudar o horário. Retomar também conta.';
-  if(stats.open>0)return 'Se ainda couber no seu dia, escolha um momento em aberto. Alguns minutos podem ser um bom começo.';
-  if(stats.completed>0)return 'Você já registrou '+stats.completed+' '+(stats.completed===1?'momento concluído':'momentos concluídos')+'. Continue no ritmo que cabe no seu dia.';
-  return 'Comece aos poucos. Tente ligar uma rotina a um momento que você já conhece, como depois do café.';
+  return localAdvice(adviceInputFromStats(stats)).message;
 }

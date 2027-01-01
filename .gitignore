@@ -43,3 +43,8 @@ yarn-error.*
 # Playwright
 /test-results/
 /playwright-report/
+
+# Secrets: ignore real env files at any depth; only empty examples are versioned.
+.env
+.env.*
+!.env.example

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable,
+  ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable,
   SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
   type StyleProp, type ViewStyle, type ScrollViewInstance,
 } from 'react-native';
@@ -21,6 +21,7 @@ import { TRACKING_KEY, emptyTracking, decodeTracking, ensureTrackingAnchors, eff
 const KEY = 'rotinas:v1';
 type Saved = Routine & { eventIds?: string[] };
 type RepeatMode = 'weekdays' | 'daily' | 'custom';
+type MainTab='agenda'|'progress';
 const P = { bg:'#F5F8FA', ink:'#051624', muted:'#52636F', line:'#D5E0E5', outline:'#7B909C', green:'#00786D', teal:'#00AA99', soft:'#EDF5F4', white:'#FFFFFF', red:'#9D341F' };
 const weekdays: Day[] = [1,2,3,4,5];
 const everyday: Day[] = [1,2,3,4,5,6,0];
@@ -46,15 +47,34 @@ function Chip({label,selected,onPress,accessibleLabel,disabled=false,variant}: {
     <Text style={[s.chipText,variant==='repeat'&&s.repeatChipText,variant==='day'&&s.dayChipText,selected&&s.chipTextOn,selected&&variant==='day'&&s.dayChipTextOn]}>{selected&&variant!=='day'?'✓ ':''}{label}</Text>
   </Pressable>;
 }
-function Button({label,onPress,disabled=false,secondary=false,style}: {
-  label:string;onPress:()=>void;disabled?:boolean;secondary?:boolean;style?:StyleProp<ViewStyle>;
+function Button({label,onPress,disabled=false,secondary=false,style,accessibleLabel}: {
+  label:string;onPress:()=>void;disabled?:boolean;secondary?:boolean;style?:StyleProp<ViewStyle>;accessibleLabel?:string;
 }) {
   const [focused,setFocused]=useState(false);
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled}
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibleLabel||label} accessibilityState={{disabled}} disabled={disabled}
     onPress={onPress} onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}
     style={({pressed})=>[s.button,secondary&&s.buttonSecondary,focused&&s.focused,disabled&&s.disabled,pressed&&s.pressed,style]}>
     <Text style={[s.buttonText,secondary&&s.buttonSecondaryText]}>{label}</Text>
   </Pressable>;
+}
+function MainNavigation({tab,onChange,wide}:{tab:MainTab;onChange:(tab:MainTab)=>void;wide:boolean}){
+  const [focused,setFocused]=useState<MainTab|''>('');
+  return <View style={[s.mainNav,wide?s.mainNavWide:s.mainNavMobile]} testID="main-navigation" accessibilityLabel="Seções principais">
+    {(['agenda','progress'] as const).map(key=>{
+      const selected=tab===key,color=selected?P.white:P.green;
+      return <Pressable key={key} accessibilityRole="button" accessibilityLabel={key==='agenda'?'Agenda':'Progresso'}
+        accessibilityState={{selected}} {...(Platform.OS==='web'?{'aria-pressed':selected}:{})}
+        onPress={()=>onChange(key)} onFocus={()=>setFocused(key)} onBlur={()=>setFocused('')}
+        style={({pressed})=>[s.mainNavButton,selected&&s.mainNavSelected,focused===key&&s.mainNavFocus,pressed&&s.pressed]}>
+        {key==='agenda'?<View style={[s.navCalendar,{borderColor:color}]} accessible={false}>
+          <View style={s.navCalendarTabs}><View style={[s.navCalendarTab,{backgroundColor:color}]}/><View style={[s.navCalendarTab,{backgroundColor:color}]}/></View>
+          <View style={[s.navCalendarLine,{backgroundColor:color}]}/>
+          <View style={s.navCalendarDots}>{[0,1,2].map(n=><View key={n} style={[s.navCalendarDot,{backgroundColor:color}]}/>)}</View>
+        </View>:<View style={s.navChart} accessible={false}>{[7,12,18].map(h=><View key={h} style={[s.navChartBar,{height:h,backgroundColor:color}]}/>)}</View>}
+        <Text style={[s.mainNavLabel,{color}]}>{key==='agenda'?'Agenda':'Progresso'}</Text>
+      </Pressable>;
+    })}
+  </View>;
 }
 function ProgressMark({inverse=false}:{inverse?:boolean}) {
   return <View style={s.progressMark} accessible={false}>
@@ -98,13 +118,22 @@ export default function App() {
   const [removeId,setRemoveId]=useState('');
   const [now,setNow]=useState(()=>new Date());
   const [focusedAction,setFocusedAction]=useState('');
+  const [mainTab,setMainTab]=useState<MainTab>('agenda');
   const [agendaView,setAgendaView]=useState<AgendaView>('list');
   const [agendaAnchor,setAgendaAnchor]=useState(()=>localDay(new Date()));
+  const [progressAnchor,setProgressAnchor]=useState(()=>localDay(new Date()));
   const [viewMenuOpen,setViewMenuOpen]=useState(false);
   const routineScrollRef=useRef<ScrollViewInstance>(null);
+  const scrollPositions=useRef<Record<MainTab,number>>({agenda:0,progress:0});
+  const restoreScroll=useRef<number|null>(null);
   const lock=useRef(false);
   const {width,height,fontScale}=useWindowDimensions();
   const [webViewportHeight,setWebViewportHeight]=useState<number|null>(null);
+  const [webViewportTop,setWebViewportTop]=useState(0);
+  const [nativeKeyboardHeight,setNativeKeyboardHeight]=useState(0);
+  const [editorFocused,setEditorFocused]=useState(false);
+  const [editorBaseline,setEditorBaseline]=useState(0);
+  const [formFallback,setFormFallback]=useState(false);
   const availableHeight=webViewportHeight??height;
   const wide=width>=880;
   const roomy=width>=390;
@@ -112,17 +141,70 @@ export default function App() {
   const wrapRepeat=width<330||fontScale>1.2;
   const agendaLabel=AGENDA_VIEWS.find(v=>v.key===agendaView)!.label;
   // Keep the dashboard accessible on short viewports, landscape and large text.
-  const fallback=availableHeight<580||width<330||fontScale>1.2;
+  const computedFallback=availableHeight<580||width<330||fontScale>1.2;
+  const fallback=formOpen?formFallback:computedFallback;
   const webHeightStyle:ViewStyle|undefined=Platform.OS==='web'?{height:availableHeight,maxHeight:availableHeight,width:'100%'}:undefined;
+  const webModalHeightStyle:ViewStyle|undefined=webHeightStyle?{...webHeightStyle,...(webViewportTop?{transform:[{translateY:webViewportTop}]}:{})}:undefined;
+  // iOS native padding is managed by KeyboardAvoidingView, not by a second height reduction.
+  const sheetAvailable=Platform.OS==='ios'&&nativeKeyboardHeight>0?Math.max(180,availableHeight-nativeKeyboardHeight):availableHeight;
+  const compactSheet=sheetAvailable<530;
+  const inlineSave=sheetAvailable<420;
+  const keyboardActive=formOpen&&(nativeKeyboardHeight>0||(editorFocused&&editorBaseline-availableHeight>100)||(editorFocused&&compactSheet));
   useEffect(()=>{
     if(Platform.OS!=='web'||typeof window==='undefined')return;
     const viewport=window.visualViewport;
-    const sync=()=>setWebViewportHeight(Math.floor(viewport?.height||window.innerHeight));
+    const sync=()=>{setWebViewportHeight(Math.floor(viewport?.height||window.innerHeight));setWebViewportTop(Math.max(0,Math.floor(viewport?.offsetTop||0)));};
     sync();
     window.addEventListener('resize',sync);
-    viewport?.addEventListener('resize',sync);
-    return ()=>{window.removeEventListener('resize',sync);viewport?.removeEventListener('resize',sync);};
+    viewport?.addEventListener('resize',sync);viewport?.addEventListener('scroll',sync);
+    return ()=>{window.removeEventListener('resize',sync);viewport?.removeEventListener('resize',sync);viewport?.removeEventListener('scroll',sync);};
   },[]);
+
+  useEffect(()=>{
+    if(Platform.OS==='web')return;
+    const shown=Keyboard.addListener(Platform.OS==='ios'?'keyboardWillShow':'keyboardDidShow',event=>setNativeKeyboardHeight(event.endCoordinates.height));
+    const hidden=Keyboard.addListener(Platform.OS==='ios'?'keyboardWillHide':'keyboardDidHide',()=>setNativeKeyboardHeight(0));
+    return ()=>{shown.remove();hidden.remove();};
+  },[]);
+  function keepInputVisible(){
+    if(Platform.OS!=='web'||typeof document==='undefined')return;
+    const element=document.activeElement as HTMLElement|null;
+    if(element?.closest('[data-testid="routine-editor-scroll"]')&&['INPUT','TEXTAREA'].includes(element.tagName)){
+      element.scrollIntoView({block:'nearest',inline:'nearest',behavior:'auto'});
+    }
+  }
+  useEffect(()=>{
+    if(!formOpen||Platform.OS!=='web')return;
+    const timer=setTimeout(keepInputVisible,75);
+    return ()=>clearTimeout(timer);
+  },[availableHeight,webViewportTop,formOpen]);
+  function focusEditorField(){
+    setEditorFocused(true);
+    if(Platform.OS==='web')requestAnimationFrame(keepInputVisible);
+  }
+  function dismissEditorKeyboard(){
+    Keyboard.dismiss();setEditorFocused(false);
+    if(Platform.OS==='web'&&typeof document!=='undefined'){
+      const input=document.activeElement as HTMLElement|null;
+      if(input?.closest('[data-testid="routine-editor-scroll"]')&&['INPUT','TEXTAREA'].includes(input.tagName))input.blur();
+    }
+  }
+
+  useEffect(()=>{
+    if(!viewMenuOpen||Platform.OS!=='web'||typeof document==='undefined')return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.stopPropagation();setViewMenuOpen(false);focusViewToggle();}};
+    document.addEventListener('keydown',escape);
+    return ()=>document.removeEventListener('keydown',escape);
+  },[viewMenuOpen]);
+  useEffect(()=>{
+    if(restoreScroll.current===null)return;
+    const target=restoreScroll.current;
+    const timer=setTimeout(()=>{
+      routineScrollRef.current?.scrollTo({y:target,animated:false});
+      restoreScroll.current=null;
+    },0);
+    return ()=>clearTimeout(timer);
+  },[mainTab]);
 
   useEffect(()=>{
     let active=true;
@@ -170,11 +252,11 @@ export default function App() {
     if(busy||!ready)return;
     const fresh=preset?draftFromPreset(preset):{...DEFAULT_DRAFT,days:[...DEFAULT_DRAFT.days]};
     setDraft(fresh);setRepeatMode(repeatModeFor(fresh.days));setDurationMode('preset');setCustomDuration('');
-    setFormError('');setFormNotice('');setError('');setNotice('');setViewMenuOpen(false);setFormOpen(true);
+    setFormError('');setFormNotice('');setError('');setNotice('');setViewMenuOpen(false);setFormFallback(computedFallback);setEditorBaseline(availableHeight);setEditorFocused(false);setFormOpen(true);
   }
   function closeForm(){
     if(lock.current)return;
-    setFormOpen(false);setFormError('');setFormNotice('');
+    dismissEditorKeyboard();setFormOpen(false);setFormError('');setFormNotice('');
   }
   function toggle(day:Day){
     change('days',draft.days.includes(day)?draft.days.filter(d=>d!==day):[...draft.days,day]);
@@ -208,10 +290,10 @@ export default function App() {
         const ids=await addRoutineToCalendar(routine,selected!);
         completed={...routine,eventIds:ids,calendarName:selected!.label};
         try{await persist([completed,...saved]);}
-        catch{setSaved([completed,...saved]);setLatestId(completed.id);setFormOpen(false);setNotice('Evento criado na agenda, mas o registro local não pôde ser salvo. Evite criar novamente.');return;}
+        catch{setSaved([completed,...saved]);setLatestId(completed.id);dismissEditorKeyboard();setFormOpen(false);setNotice('Evento criado na agenda, mas o registro local não pôde ser salvo. Evite criar novamente.');return;}
         setNotice('Rotina adicionada à agenda '+selected!.label+'.');
       }
-      setLatestId(completed.id);setRemoveId('');setFormOpen(false);
+      setLatestId(completed.id);setRemoveId('');dismissEditorKeyboard();setFormOpen(false);
     }catch(e){setFormError(e instanceof Error?e.message:'Não foi possível adicionar a rotina.');}
     finally{lock.current=false;setBusy(false);}
   }
@@ -269,7 +351,7 @@ export default function App() {
   const otherRoutines=sortedSaved.filter(r=>!todayIds.has(r.id));
   const todayMinutes=todayRoutines.reduce((sum,r)=>sum+r.duration,0);
   const upcoming=sortedSaved.find(r=>nextFor(r));
-  const stats=agendaView==='progress'&&trackingReady?monthlyStats(saved,tracking,agendaAnchor,now):null;
+  const stats=mainTab==='progress'&&trackingReady?monthlyStats(saved,tracking,progressAnchor,now):null;
   const nextPreview=(()=>{
     try{
       const candidate={...effectiveDraft,title:effectiveDraft.title||'Rotina'};
@@ -291,33 +373,35 @@ export default function App() {
         <View style={s.timeRail}>
           <Text style={s.timeBig}>{r.time}</Text>
           {end&&<Text style={s.timeEnd}>até {formatTime(end)}{next&&end.getDate()!==next.getDate()?' +1d':''}</Text>}
-          <View style={[s.timeDot,r.calendarName?s.dotLinked:undefined]}/>
         </View>
         <View style={s.routineContent}>
           <Text accessibilityRole="header" style={s.routineTitle}>{r.title}</Text>
           <Text style={s.routineMeta}>{dayLabel(r.days)} · {durationLabel(r.duration)}</Text>
-          <Text style={s.routineMeta}>{r.reminder===0?'Lembrete na hora':'Lembrete '+r.reminder+' min antes'}</Text>
-          {next&&<Text style={s.routineNext}>Próxima vez: {cap(shortDate(next))} · {formatTime(next)}</Text>}
+          {!todayIds.has(r.id)&&next&&<Text style={s.routineNext}>Próxima: {cap(shortDate(next))}</Text>}
         </View>
       </View>
       {trackingReady&&todayIds.has(r.id)&&<CompletionButton routine={r} date={now}
-        completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)}/>}
+        completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)} style={wide?s.desktopCompletion:undefined}/>}
       <View style={[s.statusBar,r.calendarName?s.statusLinked:undefined]}>
         <View style={[s.statusDot,r.calendarName?s.dotLinked:undefined]}/>
         <Text style={[s.statusText,r.calendarName?s.statusTextLinked:undefined]}>
           {r.calendarName?'Na agenda: '+r.calendarName:r.exported?'Arquivo preparado · importação não confirmada':'Salva no aparelho · falta adicionar à agenda'}
         </Text>
       </View>
-      {Platform.OS==='web'&&<Button label={r.exported?'Baixar .ics novamente':'Adicionar à minha agenda (.ics)'} secondary={r.exported||!latest} onPress={()=>exportRoutine(r)} style={s.exportButton}/>}
       <View style={s.detailRow}>
+        {Platform.OS==='web'&&<Button label={r.exported?'Baixar .ics':'Adicionar à agenda (.ics)'}
+          accessibleLabel={r.exported?'Baixar .ics novamente':'Adicionar à minha agenda (.ics)'}
+          secondary onPress={()=>exportRoutine(r)} style={s.exportButton}/>}
         <Pressable accessibilityRole="button" accessibilityLabel={(expanded?'Ocultar detalhes de ':'Detalhes e opções de ')+r.title}
           accessibilityState={{expanded}} {...(Platform.OS==='web'?{'aria-expanded':expanded}:{})} onPress={()=>{setDetailsFor(expanded?'':r.id);setRemoveId('');}}
           onFocus={()=>setFocusedAction('details-'+r.id)} onBlur={()=>setFocusedAction('')}
           style={({pressed})=>[s.textButton,focusedAction==='details-'+r.id&&s.textFocused,pressed&&s.pressed]}>
-          <Text style={s.textButtonLabel}>{expanded?'Ocultar detalhes':'Detalhes e opções'} {expanded?'⌃':'⌄'}</Text>
+          <Text style={s.textButtonLabel}>{expanded?'Ocultar':'Detalhes'} {expanded?'⌃':'⌄'}</Text>
         </Pressable>
       </View>
       {expanded&&<View style={s.detailsArea}>
+        <Text style={s.helper}>{r.reminder===0?'Lembrete na hora':'Lembrete '+r.reminder+' min antes.'}</Text>
+        {next&&<Text style={s.helper}>Próxima vez: {cap(shortDate(next))} · {formatTime(next)}</Text>}
         {Platform.OS==='web'&&<>
           <Chip label={instructionsFor===r.id?'Ocultar instruções':'Como importar'} onPress={()=>setInstructionsFor(instructionsFor===r.id?'':r.id)}/>
           {instructionsFor===r.id&&<View style={s.preview}><Text style={s.helper}>No Google Calendar (computador), abra Configurações → Importar e exportar e selecione o arquivo. No Apple Calendar (Mac), use Arquivo → Importar. Confira dias, horário e lembrete. A importação não é automática.</Text></View>}
@@ -334,16 +418,27 @@ export default function App() {
     </View>;
   }
 
+  function focusViewToggle(){
+    if(Platform.OS==='web'&&typeof document!=='undefined')requestAnimationFrame(()=>document.getElementById('rhythmway-view-toggle')?.focus());
+  }
+  function chooseMainTab(tab:MainTab){
+    if(tab===mainTab)return;
+    restoreScroll.current=scrollPositions.current[tab];
+    setMainTab(tab);setViewMenuOpen(false);
+  }
   function chooseAgenda(view:AgendaView){
-    setAgendaView(view);setViewMenuOpen(false);routineScrollRef.current?.scrollTo({y:0,animated:false});
+    setAgendaView(view);setViewMenuOpen(false);scrollPositions.current.agenda=0;
+    routineScrollRef.current?.scrollTo({y:0,animated:false});
+    focusViewToggle();
   }
   function navigateAgenda(direction:-1|1){
-    if(agendaView==='list')return;
-    setAgendaAnchor(current=>shiftPeriod(agendaView==='progress'?'month':agendaView,current,direction));
-    routineScrollRef.current?.scrollTo({y:0,animated:false});
+    if(mainTab==='progress')setProgressAnchor(current=>shiftPeriod('month',current,direction));
+    else if(agendaView!=='list')setAgendaAnchor(current=>shiftPeriod(agendaView,current,direction));
+    scrollPositions.current[mainTab]=0;routineScrollRef.current?.scrollTo({y:0,animated:false});
   }
   function agendaToday(){
-    setAgendaAnchor(localDay(new Date()));routineScrollRef.current?.scrollTo({y:0,animated:false});
+    if(mainTab==='progress')setProgressAnchor(localDay(new Date()));else setAgendaAnchor(localDay(new Date()));
+    scrollPositions.current[mainTab]=0;routineScrollRef.current?.scrollTo({y:0,animated:false});
   }
 
   const routineContent=<>
@@ -351,11 +446,11 @@ export default function App() {
     {error!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{error}</Text></View>}
     {trackingError!==''&&<View style={s.errorBox}><Text accessibilityRole="alert" style={s.error}>{trackingError}</Text></View>}
     {!ready?<View style={s.loading}><ActivityIndicator color={P.green}/><Text style={s.helper}>Carregando suas rotinas...</Text></View>
-            :agendaView==='progress'?(stats?<ProgressPanel stats={stats}/>:<View style={s.loading}><Text style={s.helper}>Acompanhamento local indisponível.</Text></View>)
+            :mainTab==='progress'?(stats?<ProgressPanel stats={stats}/>:<View style={s.loading}><Text style={s.helper}>Acompanhamento local indisponível.</Text></View>)
       :agendaView!=='list'?<AgendaPanel view={agendaView} anchor={agendaAnchor} today={now} routines={projectedRoutines} onSelectDate={setAgendaAnchor} narrow={width<340}
         tracking={tracking} trackingReady={trackingReady} trackingBusy={trackingBusy} onToggle={toggleCompletion}/>
-      :saved.length===0?<View style={s.emptyCenter} testID="empty-state"><View style={[s.empty,compactHeight&&s.emptyCompact]}>
-        <View style={[s.emptyVisual,compactHeight&&s.emptyVisualCompact]}><ProgressMark inverse/></View>
+      :saved.length===0?<View style={[s.emptyCenter,wide&&s.emptyCenterDesktop]} testID="empty-state"><View style={[s.empty,compactHeight&&s.emptyCompact,wide&&s.emptyDesktop]}>
+        {(!compactHeight||wide)&&<View style={s.emptyVisual}><ProgressMark inverse/></View>}
         <Text accessibilityRole="header" style={s.emptyTitle}>Seu primeiro passo começa aqui.</Text>
         <Text style={s.emptyText}>Reserve alguns minutos para você. Escolha uma ideia ou crie sua própria rotina.</Text>
         <View style={s.emptySuggestions}>
@@ -389,40 +484,41 @@ export default function App() {
     <View style={s.top} testID="dashboard-header">
       <Image accessibilityLabel="Símbolo RhythmWay" style={s.brandIcon} source={logo}/>
       <View style={s.brandText}><Text style={s.brand}>RhythmWay</Text><Text style={s.slogan}>Find your rhythm. Your way.</Text></View>
-      {wide&&<View style={s.tag}><View style={s.tagDot}/><Text style={s.tagText}>SEU TEMPO, SEU RITMO</Text></View>}
+      {wide&&<MainNavigation tab={mainTab} onChange={chooseMainTab} wide/>}
     </View>
-    {(wide||agendaView==='list')&&<View style={[s.intro,wide&&s.introWide]}>
+    {!wide&&<MainNavigation tab={mainTab} onChange={chooseMainTab} wide={false}/>}
+    {(wide||(mainTab==='agenda'&&agendaView==='list'))&&<View style={[s.intro,wide&&s.introWide,!wide&&compactHeight&&s.introCompact]}>
       <View style={s.introCopy}>
         <Text style={s.eyebrow}>{cap(dateLabel(now))}</Text>
-        <Text accessibilityRole="header" style={[s.headline,wide&&s.headlineWide]}>Seu ritmo, hoje.</Text>
-        <Text style={s.introText}>Reserve tempo para o que importa.</Text>
+        <Text accessibilityRole="header" style={[s.headline,wide&&s.headlineWide,!wide&&compactHeight&&s.headlineCompact]}>Seu ritmo, hoje.</Text>
+        {(!compactHeight||wide)&&<Text style={s.introText}>Reserve tempo para o que importa.</Text>}
       </View>
       {wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={[s.createButton,s.createButtonWide]}/>}
     </View>}
-    <View style={[s.layout,wide&&s.layoutWide,!fallback&&s.layoutFixed,!wide&&agendaView!=='list'&&s.layoutAgenda]}>
+    <View style={[s.layout,wide&&s.layoutWide,!fallback&&s.layoutFixed,!wide&&(mainTab==='progress'||agendaView!=='list')&&s.layoutAgenda]}>
       <View style={[s.list,!fallback&&s.listFixed]}>
         <View style={s.listHeading}>
-          <Text accessibilityRole="header" style={s.title}>Minhas rotinas</Text>
-          <View style={s.headerActions}>
+          <Text accessibilityRole="header" style={s.title}>{mainTab==='progress'?'Progresso mensal':'Minhas rotinas'}</Text>
+          {mainTab==='agenda'&&<View style={s.headerActions}>
             <Pressable accessibilityRole="button" accessibilityLabel={'Visualização atual: '+agendaLabel}
               accessibilityState={{expanded:viewMenuOpen}} {...(Platform.OS==='web'?{'aria-expanded':viewMenuOpen}:{})}
-              testID="routine-view-toggle" onPress={()=>setViewMenuOpen(open=>!open)}
+              testID="routine-view-toggle" nativeID="rhythmway-view-toggle" onPress={()=>setViewMenuOpen(open=>!open)}
               onFocus={()=>setFocusedAction('view-menu')} onBlur={()=>setFocusedAction('')}
               style={({pressed})=>[s.viewToggle,focusedAction==='view-menu'&&s.focused,pressed&&s.pressed]}>
               <Text style={s.viewToggleText}>{agendaLabel}</Text><View style={[s.toggleChevron,viewMenuOpen&&s.toggleChevronOpen]}/>
             </Pressable>
             <CalendarCount count={saved.length}/>
-          </View>
+          </View>}
         </View>
-        {viewMenuOpen&&<View style={s.viewMenu} testID="routine-view-options">
+        {mainTab==='agenda'&&viewMenuOpen&&<View style={s.viewMenu} testID="routine-view-options">
           {AGENDA_VIEWS.map(view=><Chip key={view.key} label={view.label} selected={view.key===agendaView} onPress={()=>chooseAgenda(view.key)}/>)}
         </View>}
-        {agendaView!=='list'&&<PeriodNavigation view={agendaView==='progress'?'month':agendaView} anchor={agendaAnchor}
+        {mainTab==='progress'?<PeriodNavigation view="month" anchor={progressAnchor} currentLabel="Este mês" onPrevious={()=>navigateAgenda(-1)} onNext={()=>navigateAgenda(1)} onToday={agendaToday}/>:agendaView!=='list'&&<PeriodNavigation view={agendaView} anchor={agendaAnchor}
           onPrevious={()=>navigateAgenda(-1)} onNext={()=>navigateAgenda(1)} onToday={agendaToday}/>}
         {fallback
           ?<View style={s.fallbackContent}>{routineContent}</View>
           :<ScrollView ref={routineScrollRef} testID="routine-scroll" style={s.routineScroll} contentContainerStyle={s.routineScrollContent}
-            keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={saved.length>0||agendaView!=='list'}>{routineContent}</ScrollView>}
+            keyboardShouldPersistTaps="handled" scrollEventThrottle={32} onScroll={event=>{if(restoreScroll.current===null)scrollPositions.current[mainTab]=event.nativeEvent.contentOffset.y;}} showsVerticalScrollIndicator={saved.length>0||agendaView!=='list'||mainTab==='progress'}>{routineContent}</ScrollView>}
       </View>
       {wide&&<View style={s.aside}>
             <View style={s.featureCard}>
@@ -443,10 +539,16 @@ export default function App() {
       {!wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={s.createButton}/>}
       <View style={s.footer}>
         <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
-        <Text style={s.footerText}>RHYTHMWAY · V0.7</Text>
+        <Text style={s.footerText}>RHYTHMWAY · V0.8</Text>
         {wide&&<Text style={s.footerCaption}>Tempo para o que importa.</Text>}
       </View>
     </View>
+  </View>;
+
+  const editorActions=<View testID="routine-editor-footer" style={[s.modalFooter,compactSheet&&s.modalFooterCompact,inlineSave&&s.modalFooterInline]}>
+    {formError!==''&&<Text accessibilityRole="alert" style={s.error}>{formError}</Text>}
+    {formNotice!==''&&<Text accessibilityRole="alert" style={s.notice}>{formNotice}</Text>}
+    <Button label={busy?'Salvando…':Platform.OS==='web'?'Salvar rotina':selected?'Salvar na agenda':'Escolher agenda'} onPress={save} disabled={busy||!ready}/>
   </View>;
 
   return <SafeAreaView style={[s.safe,webHeightStyle]}>
@@ -455,20 +557,21 @@ export default function App() {
       ?<ScrollView testID="dashboard-fallback" contentContainerStyle={[s.page,wide&&s.pageWide]} keyboardShouldPersistTaps="handled">{dashboard}</ScrollView>
       :<View testID="dashboard-viewport" style={[s.page,s.pageFixed,wide&&s.pageWide]}>{dashboard}</View>}
     <Modal accessibilityLabel="Nova rotina" transparent animationType="none" visible={formOpen} onRequestClose={closeForm}>
-      <KeyboardAvoidingView style={[s.modalBackdrop,wide&&s.modalBackdropWide,webHeightStyle]} behavior={Platform.OS==='ios'?'padding':undefined}>
-        <SafeAreaView testID="routine-editor-sheet" style={[s.modal,wide&&s.modalWide]}>
-          {!wide&&<View style={s.sheetHandleArea}><View style={s.sheetHandle}/></View>}
-          <View style={s.modalHeader}>
-            <View style={s.modalHeaderCopy}><Text style={s.eyebrow}>ORGANIZE SEU TEMPO</Text><Text accessibilityRole="header" style={s.modalTitle}>Nova rotina</Text></View>
+      <KeyboardAvoidingView style={[s.modalBackdrop,wide&&s.modalBackdropWide,webModalHeightStyle]} behavior={Platform.OS==='ios'?'padding':undefined}>
+        <SafeAreaView testID="routine-editor-sheet" style={[s.modal,wide&&s.modalWide,compactSheet&&s.modalShort]}>
+          {!wide&&!compactSheet&&<View style={s.sheetHandleArea}><View style={s.sheetHandle}/></View>}
+          <View style={[s.modalHeader,compactSheet&&s.modalHeaderCompact]}>
+            <View style={s.modalHeaderCopy}>{!compactSheet&&<Text style={s.eyebrow}>ORGANIZE SEU TEMPO</Text>}<Text accessibilityRole="header" style={[s.modalTitle,compactSheet&&s.modalTitleCompact]}>Nova rotina</Text></View>
+            {keyboardActive&&<Pressable accessibilityRole="button" accessibilityLabel="Ocultar teclado" onPress={dismissEditorKeyboard} style={({pressed})=>[s.keyboardButton,pressed&&s.pressed]}><View style={s.keyboardChevron}/></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel="Cancelar criação" accessibilityState={{disabled:busy}} onPress={closeForm} disabled={busy}
               onFocus={()=>setFocusedAction('cancel')} onBlur={()=>setFocusedAction('')}
               style={({pressed})=>[s.cancelButton,focusedAction==='cancel'&&s.textFocused,pressed&&s.pressed]}><Text style={s.cancelText}>Cancelar</Text></Pressable>
           </View>
-          <ScrollView testID="routine-editor-scroll" style={s.modalScroll} contentContainerStyle={s.modalBody} keyboardShouldPersistTaps="handled">
-            <Text style={s.modalIntro}>Escolha o que fazer, quando fazer e o tempo que você quer reservar.</Text>
+          <ScrollView testID="routine-editor-scroll" style={s.modalScroll} contentContainerStyle={[s.modalBody,compactSheet&&s.modalBodyCompact]} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS==='ios'?'interactive':'none'}>
+            {!compactSheet&&<Text style={s.modalIntro}>Escolha o que fazer, quando fazer e o tempo que você quer reservar.</Text>}
             <Field label="Atividade">
               <TextInput accessibilityLabel="Atividade" placeholder="Ex.: Ler um livro" placeholderTextColor="#657786" style={s.input}
-                value={draft.title} maxLength={100} onChangeText={v=>change('title',v)} editable={!busy}/>
+                value={draft.title} maxLength={100} onChangeText={v=>change('title',v)} editable={!busy} onFocus={focusEditorField} onBlur={()=>setEditorFocused(false)} returnKeyType="done" onSubmitEditing={dismissEditorKeyboard}/>
             </Field>
             <Field label="Repetir">
               <View style={[s.repeatRow,wrapRepeat&&s.repeatRowWrap]} testID="repeat-options">
@@ -481,7 +584,7 @@ export default function App() {
             </Field>
             <Field label="Horário (24 horas)">
               <TextInput accessibilityLabel="Horário" style={[s.input,roomy&&s.timeInput]} value={draft.time}
-                keyboardType={Platform.OS==='web'?'default':'number-pad'} onChangeText={v=>change('time',formatInputTime(v))} maxLength={5} placeholder="08:00" editable={!busy}/>
+                keyboardType={Platform.OS==='web'?'default':'number-pad'} inputMode="numeric" onFocus={focusEditorField} onBlur={()=>setEditorFocused(false)} returnKeyType="done" onSubmitEditing={dismissEditorKeyboard} onChangeText={v=>change('time',formatInputTime(v))} maxLength={5} placeholder="08:00" editable={!busy}/>
             </Field>
             <Field label="Duração">
               <View style={s.row}>{DURATION_PRESETS.map(n=><Chip key={n} label={n+' min'} selected={durationMode==='preset'&&draft.duration===n} onPress={()=>chooseDuration(n)}/>)}
@@ -490,7 +593,7 @@ export default function App() {
               {durationMode==='custom'&&<View style={s.customDuration}>
                 <Text style={s.subLabel}>Duração personalizada (minutos)</Text>
                 <TextInput accessibilityLabel="Duração personalizada (minutos)" value={customDuration}
-                  keyboardType={Platform.OS==='web'?'default':'number-pad'} onChangeText={v=>{setCustomDuration(v);setFormError('');setFormNotice('');}}
+                  keyboardType={Platform.OS==='web'?'default':'number-pad'} inputMode="numeric" onFocus={focusEditorField} onBlur={()=>setEditorFocused(false)} returnKeyType="done" onSubmitEditing={dismissEditorKeyboard} onChangeText={v=>{setCustomDuration(v);setFormError('');setFormNotice('');}}
                   style={[s.input,roomy&&s.timeInput]} placeholder="Ex.: 25" placeholderTextColor="#657786" editable={!busy} maxLength={8}/>
                 <Text style={s.helper}>De 1 a {MAX_DURATION_MINUTES} minutos inteiros.</Text>
               </View>}
@@ -505,12 +608,9 @@ export default function App() {
               <Text style={s.eyebrow}>PRIMEIRA OCORRÊNCIA</Text><Text style={s.previewText}>{nextPreview} · {durationLabel(effectiveDraft.duration)}</Text>
             </View>}
             <Text style={s.helper}>{Platform.OS==='web'?'No navegador, salve a atividade localmente e depois baixe o arquivo .ics para importar na agenda.':'Você escolhe a agenda em que o app criará os eventos recorrentes.'}</Text>
+            {inlineSave&&editorActions}
           </ScrollView>
-          <View testID="routine-editor-footer" style={s.modalFooter}>
-            {formError!==''&&<Text accessibilityRole="alert" style={s.error}>{formError}</Text>}
-            {formNotice!==''&&<Text accessibilityRole="alert" style={s.notice}>{formNotice}</Text>}
-            <Button label={busy?'Salvando…':Platform.OS==='web'?'Salvar rotina':selected?'Salvar na agenda':'Escolher agenda'} onPress={save} disabled={busy||!ready}/>
-          </View>
+          {!inlineSave&&editorActions}
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>
@@ -532,11 +632,28 @@ const s=StyleSheet.create({
   tag:{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:P.white,borderColor:P.line,borderWidth:1,borderRadius:30,paddingHorizontal:14,paddingVertical:10},
   tagDot:{width:8,height:8,borderRadius:4,backgroundColor:P.teal},
   tagText:{color:P.green,fontSize:10,fontWeight:'800',letterSpacing:1.2},
+  mainNav:{flexDirection:'row',gap:6},
+  mainNavWide:{width:270},
+  mainNavMobile:{marginTop:8,width:'100%'},
+  mainNavButton:{flex:1,minHeight:48,borderRadius:12,borderWidth:1,borderColor:P.outline,backgroundColor:P.white,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,paddingHorizontal:8},
+  mainNavSelected:{backgroundColor:P.ink,borderColor:P.ink},
+  mainNavFocus:{borderWidth:2,borderColor:P.green},
+  mainNavLabel:{fontSize:14,fontWeight:'800'},
+  navCalendar:{width:17,height:17,borderWidth:1.5,borderRadius:3,marginTop:2},
+  navCalendarTabs:{position:'absolute',top:-4,left:2,right:2,flexDirection:'row',justifyContent:'space-between'},
+  navCalendarTab:{width:2.5,height:6,borderRadius:1},
+  navCalendarLine:{height:1.5,marginTop:4},
+  navCalendarDots:{flexDirection:'row',gap:1.5,justifyContent:'center',marginTop:3},
+  navCalendarDot:{width:2.5,height:2.5,borderRadius:1},
+  navChart:{height:19,width:19,flexDirection:'row',alignItems:'flex-end',gap:3},
+  navChartBar:{width:4,borderRadius:1.5},
   intro:{marginTop:15,marginBottom:17,gap:10},
+  introCompact:{marginTop:8,marginBottom:10,gap:4},
   introWide:{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',marginTop:25,marginBottom:23},
   introCopy:{flex:1,minWidth:0},
   eyebrow:{color:P.green,fontSize:12,fontWeight:'800',letterSpacing:.6},
   headline:{color:P.ink,fontWeight:'900',fontSize:29,lineHeight:34,letterSpacing:-1.1,marginTop:2},
+  headlineCompact:{fontSize:25,lineHeight:30},
   headlineWide:{fontSize:37,lineHeight:43,letterSpacing:-1.6},
   introText:{color:P.muted,fontSize:14,lineHeight:20,marginTop:3},
   createButton:{minHeight:54},
@@ -560,8 +677,10 @@ const s=StyleSheet.create({
   viewMenu:{flexDirection:'row',flexWrap:'wrap',gap:6,padding:8,borderWidth:1,borderColor:P.line,borderRadius:12,backgroundColor:P.white},
   loading:{padding:28,alignItems:'center',gap:8},
   emptyCenter:{flexGrow:1,justifyContent:'center',alignItems:'center'},
+  emptyCenterDesktop:{justifyContent:'flex-start'},
   empty:{width:'100%',maxWidth:560,backgroundColor:P.white,borderWidth:1,borderColor:P.line,borderRadius:20,padding:15,alignItems:'center'},
   emptyCompact:{padding:12},
+  emptyDesktop:{marginTop:16},
   emptyVisual:{width:44,height:44,borderRadius:13,backgroundColor:P.ink,alignItems:'center',justifyContent:'center',marginBottom:8},
   emptyVisualCompact:{width:38,height:38,borderRadius:11,marginBottom:6},
   progressMark:{width:27,height:24,flexDirection:'row',justifyContent:'center',alignItems:'flex-end',gap:4},
@@ -587,8 +706,8 @@ const s=StyleSheet.create({
   groupMarkOther:{backgroundColor:P.outline},
   groupTitle:{fontSize:17,color:P.ink,fontWeight:'800'},
   groupCount:{fontSize:12,color:P.muted,marginLeft:'auto'},
-  routine:{backgroundColor:P.white,borderRadius:17,borderWidth:1,borderColor:P.line,padding:16,gap:11},
-  routineLatest:{borderColor:P.green,borderWidth:2,padding:15},
+  routine:{backgroundColor:P.white,borderRadius:16,borderWidth:1,borderColor:P.line,padding:12,gap:7},
+  routineLatest:{borderColor:P.green,borderWidth:2,padding:11},
   routineSummary:{flexDirection:'row',alignItems:'flex-start',gap:13},
   timeRail:{width:73,minWidth:73,borderRightWidth:1,borderColor:P.line,paddingRight:8,paddingTop:1,paddingBottom:6,gap:4},
   timeBig:{fontSize:23,lineHeight:28,color:P.ink,fontWeight:'800',fontVariant:['tabular-nums'],letterSpacing:-.5},
@@ -598,14 +717,15 @@ const s=StyleSheet.create({
   routineContent:{flex:1,minWidth:0,gap:4},
   routineTitle:{color:P.ink,fontSize:19,lineHeight:23,fontWeight:'800',letterSpacing:-.3},
   routineMeta:{color:P.muted,fontSize:13,lineHeight:18},
-  routineNext:{fontSize:13,lineHeight:18,color:P.ink,fontWeight:'600',marginTop:3},
-  statusBar:{flexDirection:'row',alignItems:'flex-start',gap:7,padding:10,borderRadius:10,backgroundColor:P.bg},
-  statusLinked:{backgroundColor:P.soft},
+  routineNext:{fontSize:13,lineHeight:18,color:P.ink,fontWeight:'600'},
+  statusBar:{flexDirection:'row',alignItems:'flex-start',gap:6,paddingHorizontal:3,paddingVertical:2},
+  statusLinked:{},
   statusDot:{width:7,height:7,borderRadius:4,backgroundColor:P.outline,marginTop:5},
   statusText:{color:P.muted,fontSize:12,lineHeight:17,fontWeight:'600',flex:1},
   statusTextLinked:{color:P.green},
-  exportButton:{minHeight:49},
-  detailRow:{flexDirection:'row',alignItems:'center'},
+  desktopCompletion:{alignSelf:'flex-start',minWidth:210},
+  exportButton:{minHeight:48,borderWidth:1,paddingHorizontal:10,paddingVertical:7,flexShrink:1},
+  detailRow:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:7},
   textButton:{minHeight:48,justifyContent:'center',paddingHorizontal:5,borderRadius:8,borderWidth:1,borderColor:'transparent'},
   textButtonLabel:{color:P.green,fontSize:13,fontWeight:'700'},
   detailsArea:{gap:8},
@@ -636,13 +756,19 @@ const s=StyleSheet.create({
   sheetHandleArea:{height:13,alignItems:'center',justifyContent:'flex-end'},
   sheetHandle:{width:38,height:4,borderRadius:2,backgroundColor:P.line},
   modalWide:{width:'100%',maxWidth:620,maxHeight:'94%',height:800,borderRadius:24},
+  modalShort:{height:'100%',maxHeight:'100%'},
   modalHeader:{paddingHorizontal:20,paddingVertical:17,borderBottomWidth:1,borderColor:P.line,flexDirection:'row',alignItems:'center',gap:12},
+  modalHeaderCompact:{paddingVertical:5,paddingHorizontal:14,gap:5},
   modalHeaderCopy:{flex:1,minWidth:0},
   modalTitle:{color:P.ink,fontWeight:'900',fontSize:29,lineHeight:34,letterSpacing:-.7,marginTop:3},
+  modalTitleCompact:{fontSize:23,lineHeight:27,marginTop:0},
+  keyboardButton:{minWidth:44,minHeight:44,borderWidth:1,borderColor:P.outline,borderRadius:10,alignItems:'center',justifyContent:'center'},
+  keyboardChevron:{width:10,height:10,borderRightWidth:2,borderBottomWidth:2,borderColor:P.green,transform:[{rotate:'45deg'}],marginBottom:5},
   cancelButton:{minHeight:48,justifyContent:'center',padding:10,borderRadius:10,borderWidth:1,borderColor:'transparent'},
   cancelText:{color:P.green,fontWeight:'700',fontSize:15},
-  modalScroll:{flex:1},
+  modalScroll:{flex:1,minHeight:0},
   modalBody:{paddingHorizontal:20,paddingTop:18,paddingBottom:24,gap:19},
+  modalBodyCompact:{paddingHorizontal:16,paddingTop:12,paddingBottom:14,gap:13},
   modalIntro:{color:P.muted,fontSize:15,lineHeight:22},
   field:{gap:9},
   label:{fontSize:15,lineHeight:20,fontWeight:'800',color:P.ink},
@@ -676,4 +802,6 @@ const s=StyleSheet.create({
   previewText:{fontSize:14,lineHeight:20,color:P.ink,fontWeight:'700'},
   helper:{color:P.muted,fontSize:13,lineHeight:19},
   modalFooter:{borderTopWidth:1,borderColor:P.line,paddingHorizontal:20,paddingVertical:14,gap:9},
+  modalFooterCompact:{paddingHorizontal:14,paddingVertical:7,gap:6},
+  modalFooterInline:{paddingHorizontal:0,paddingTop:12,paddingBottom:4},
 });

@@ -2,10 +2,10 @@ import { DAYS, endAt, localDateKey, validate, type Day, type Routine } from './r
 
 export const AGENDA_VIEWS = [
   {key:'list',label:'Lista'}, {key:'day',label:'Dia'}, {key:'three',label:'3 dias'},
-  {key:'week',label:'Semana'}, {key:'month',label:'Mês'}, {key:'progress',label:'Progresso'},
+  {key:'week',label:'Semana'}, {key:'month',label:'Mês'},
 ] as const;
 export type AgendaView = (typeof AGENDA_VIEWS)[number]['key'];
-export type TemporalView = Exclude<AgendaView,'list'|'progress'>;
+export type TemporalView = Exclude<AgendaView,'list'>;
 export const SUNDAY_FIRST = [DAYS[6],...DAYS.slice(0,6)];
 
 /** Work at local noon so civil-date navigation is not altered by DST at midnight. */

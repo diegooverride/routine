@@ -196,7 +196,7 @@ test('agenda alterna cinco visões, navega períodos e não duplica registros',a
   await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
   if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
   const press=async(name:string)=>{const b=page.getByRole('button',{name,exact:true});if(info.project.name==='mobile')await b.tap();else await b.click();};
-  const choose=async(label:string)=>{await page.getByTestId('routine-view-toggle').click();await page.getByTestId('routine-view-options').getByRole('button',{name:label,exact:true}).click();};
+  const choose=async(label:string)=>{if(label==='Progresso'){await page.getByRole('button',{name:'Progresso',exact:true}).click();return;} await page.getByRole('button',{name:'Agenda',exact:true}).click();const toggle=page.getByTestId('routine-view-toggle');if(await toggle.getAttribute('aria-label')==='Visualização atual: '+label)return;await toggle.click();await page.getByTestId('routine-view-options').getByRole('button',{name:label,exact:true}).click();};
   const count=()=>page.getByTestId('agenda-occurrence').count();
   await page.goto('/');
   await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([
@@ -211,7 +211,7 @@ test('agenda alterna cinco visões, navega períodos e não duplica registros',a
   await expect(page.getByRole('heading',{name:'Leitura legado',exact:true})).toBeVisible();
   await choose('Dia');await expect(page.getByTestId('agenda-day')).toHaveCount(1);
   await expect.poll(count).toBe(2);
-  await expect(page.getByTestId('agenda-occurrence').getByText('Prevista',{exact:true})).toHaveCount(2);
+  await expect(page.locator('[data-testid^="completion-"]')).toHaveCount(2);
   await press('Período anterior');
   await expect.poll(count).toBe(1);
   await expect(page.getByRole('heading',{name:'Leitura legado',exact:true})).toHaveCount(0);
@@ -276,7 +276,7 @@ test('repetição mantém três ações na linha e sete dias de domingo a sábad
 test('check-ins locais são reversíveis, persistem e alimentam progresso mensal real',async({page},info)=>{
   await page.clock.setFixedTime(new Date('2027-01-03T15:00:00Z'));
   if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
-  const choose=async(label:string)=>{await page.getByTestId('routine-view-toggle').click();await page.getByTestId('routine-view-options').getByRole('button',{name:label,exact:true}).click();};
+  const choose=async(label:string)=>{if(label==='Progresso'){await page.getByRole('button',{name:'Progresso',exact:true}).click();return;} await page.getByRole('button',{name:'Agenda',exact:true}).click();const toggle=page.getByTestId('routine-view-toggle');if(await toggle.getAttribute('aria-label')==='Visualização atual: '+label)return;await toggle.click();await page.getByTestId('routine-view-options').getByRole('button',{name:label,exact:true}).click();};
   const metric=async(id:string,value:string)=>expect(page.getByTestId('progress-'+id)).toHaveText(value);
   await page.goto('/');
   await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify([
@@ -302,10 +302,10 @@ test('check-ins locais são reversíveis, persistem e alimentam progresso mensal
   await page.reload();await expect(todayDaily).toHaveAttribute('aria-pressed','true');
   await expect(todayLate).toHaveAttribute('aria-pressed','false');
   await choose('Progresso');await metric('completed','2');await metric('unrecorded','3');await metric('future','57');await metric('rate','40%');
-  await page.getByRole('button',{name:'Período anterior',exact:true}).click();await metric('planned','0');await metric('rate','—');
-  await page.getByRole('button',{name:'Ir para hoje',exact:true}).click();
+  await page.getByRole('button',{name:'Período anterior',exact:true}).click();await expect(page.getByText('Nenhuma rotina prevista neste mês.',{exact:true})).toBeVisible();await metric('rate','—');
+  await page.getByRole('button',{name:'Ir para este mês',exact:true}).click();
   await page.getByRole('button',{name:'Próximo período',exact:true}).click();await metric('future','56');await metric('rate','—');
-  await page.getByRole('button',{name:'Ir para hoje',exact:true}).click();
+  await page.getByRole('button',{name:'Ir para este mês',exact:true}).click();
   await choose('Lista');
   await page.getByRole('button',{name:'Detalhes e opções de Leitura diária',exact:true}).click();
   await page.getByRole('button',{name:'Remover do RhythmWay',exact:true}).click();
@@ -331,10 +331,55 @@ test('âncora local de registros legados persiste entre dias sem inventar histó
   await expect(page.getByTestId('completion-legacy-tracking-2027-01-10')).toHaveAttribute('aria-pressed','true');
   await page.clock.setFixedTime(new Date('2027-01-12T15:00:00Z'));await page.reload();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('rotinas:tracking:v1')!).anchors['legacy-tracking'])).toBe('2027-01-10');
-  await page.getByTestId('routine-view-toggle').click();await page.getByTestId('routine-view-options').getByRole('button',{name:'Progresso',exact:true}).click();
+  await page.getByRole('button',{name:'Progresso',exact:true}).click();
   await expect(page.getByTestId('progress-planned')).toHaveText('22');
   await expect(page.getByTestId('progress-completed')).toHaveText('1');
   await expect(page.getByTestId('progress-open')).toHaveText('1');
   await expect(page.getByTestId('progress-unrecorded')).toHaveText('1');
   await expect(page.getByTestId('progress-rate')).toHaveText('33%');
+});
+
+test('Agenda e Progresso têm navegação independente',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-03T15:00:00Z'));
+  if(info.project.name==='mobile')await page.setViewportSize({width:360,height:640});
+  await page.goto('/');
+  const agenda=page.getByRole('button',{name:'Agenda',exact:true}),progress=page.getByRole('button',{name:'Progresso',exact:true});
+  await expect(agenda).toHaveAttribute('aria-pressed','true');
+  const toggle=page.getByTestId('routine-view-toggle');
+  await toggle.click();await expect(page.getByTestId('routine-view-options').getByRole('button')).toHaveCount(5);
+  await page.getByTestId('routine-view-options').getByRole('button',{name:'Semana',exact:true}).click();
+  await page.getByRole('button',{name:'Próximo período',exact:true}).click();
+  const period=await page.getByTestId('calendar-period').innerText();
+  await progress.click();await expect(progress).toHaveAttribute('aria-pressed','true');await expect(toggle).toHaveCount(0);
+  await expect(page.getByText('Progresso mensal',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Próximo período',exact:true}).click();
+  const progressPeriod=await page.getByTestId('calendar-period').innerText();
+  await agenda.click();await expect(toggle).toHaveAccessibleName('Visualização atual: Semana');
+  await expect(page.getByTestId('calendar-period')).toHaveText(period);
+  await progress.click();await expect(page.getByTestId('calendar-period')).toHaveText(progressPeriod);
+  await agenda.click();await toggle.click();await page.keyboard.press('Escape');
+  await expect(page.getByTestId('routine-view-options')).toHaveCount(0);
+});
+
+test('editor preserva foco e salva com altura reduzida pelo teclado',async({page})=>{
+  await page.setViewportSize({width:390,height:844});await page.goto('/');
+  await page.getByRole('button',{name:'+ Nova rotina',exact:true}).click();
+  const title=page.getByRole('textbox',{name:'Atividade'});
+  await title.fill('Rotina com teclado');
+  await page.setViewportSize({width:390,height:440});
+  await expect(title).toBeFocused();await expect(title).toHaveValue('Rotina com teclado');
+  await page.setViewportSize({width:390,height:320});
+  await expect(title).toBeFocused();
+  const body=page.getByTestId('routine-editor-scroll');
+  const save=body.getByRole('button',{name:'Salvar rotina',exact:true});
+  await expect(save).toHaveCount(1);
+  await body.getByRole('button',{name:'Outra',exact:true}).click();
+  const custom=page.getByRole('textbox',{name:'Duração personalizada (minutos)'});
+  await expect(custom).toHaveAttribute('inputmode','numeric');
+  await custom.fill('0');await save.click();
+  await expect(page.getByText('Informe uma duração inteira de 1 a 1440 minutos.')).toBeVisible();
+  await custom.fill('25');await save.click();
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.getByRole('heading',{name:'Rotina com teclado',exact:true})).toBeVisible();
+  await expect(page.getByText(/25 min$/)).toBeVisible();
 });
