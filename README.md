@@ -97,3 +97,10 @@ A interface `AdviceProvider.generate(input, signal?)` em `src/advice.ts` tem pro
 - As revisões da programação ficam no mesmo registro local. Os dias passados e a ocorrência de hoje já iniciada ou marcada permanecem; a nova programação é aplicada às próximas ocorrências elegíveis. Antes de começar a atividade de hoje, é possível alterar sua programação para hoje.
 - Editar/excluir não modifica eventos externos. A série antiga precisa ser atualizada/removida de forma manual antes de reimportar o arquivo .ics; nunca se confirma a importação automaticamente.
 - A exclusão oferece manter ou apagar o histórico. Dicas adicionais reconhecem apenas alguns títulos simples de leitura, idiomas e movimento no próprio aparelho. Nada é enviado ao provedor remoto.
+
+
+### v0.10 — melhorias de leitura no celular
+- Seletor de calendário em lista vertical com ícone próprio para cada visão.
+- Data e saudação antes da navegação Agenda/Progresso, com espaço consistente.
+- Horários em uma linha sem cortar dígitos, com indicação separada da virada de dia.
+- Marcar e desfazer conclusão em um controle quadrado no canto direito do cartão, com rótulo e estado acessíveis. A lógica de recorrência e o histórico não mudaram.

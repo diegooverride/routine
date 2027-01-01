@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {civilDayOffset, occurrencesOn, periodDays, periodLabel, SUNDAY_FIRST, type Occurrence, type TemporalView} from './agenda';
 import {localDateKey,type Routine} from './routines';
 import {isComplete,type TrackingState} from './tracking';
@@ -46,18 +46,18 @@ export function PeriodNavigation({view,anchor,onPrevious,onNext,onToday,currentL
 type CompletionProps={tracking:TrackingState;trackingReady:boolean;trackingBusy:boolean;today:Date;onToggle:(routine:Routine,date:Date)=>void;onEdit:(id:string)=>void;onRemove:(id:string)=>void};
 function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle,onEdit,onRemove}:{item:Occurrence}&CompletionProps){
   const [options,setOptions]=useState(false);
+  const {fontScale}=useWindowDimensions();
   const checkable=trackingReady&&localDateKey(item.start)<=localDateKey(today);
   const complete=isComplete(tracking,item.routine.id,localDateKey(item.start));
   const offset=civilDayOffset(item.start,item.end);
   return <View style={s.occurrence} testID="agenda-occurrence">
-    <View style={s.occTime}><Text style={s.startTime}>{time(item.start)}</Text>
-      <Text style={s.endTime}>até {time(item.end)}{offset>0?' (+'+offset+' '+(offset===1?'dia':'dias')+')':''}</Text>
+    <View style={[s.occTime,fontScale>1.2&&{width:Math.ceil(92*fontScale)}]}><Text testID="agenda-start-time" numberOfLines={1} style={s.startTime}>{time(item.start)}</Text>
+      <Text testID="agenda-end-time" numberOfLines={1} style={s.endTime}>até {time(item.end)}</Text>{offset>0&&<Text style={s.endTime}>+{offset} {offset===1?'dia':'dias'}</Text>}
     </View>
     <View style={s.occContent}>
       <Text accessibilityRole="header" style={s.occTitle}>{item.routine.title}</Text>
       <Text style={s.occDetails}>{item.routine.duration} min · {item.routine.reminder===0?'lembrete na hora':'lembrete '+item.routine.reminder+' min antes'}</Text>
       {!checkable&&<View style={s.occBadge}><View style={s.occDot}/><Text style={s.occStatus}>{complete?'Concluída':'Prevista'}</Text></View>}
-      {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
       <Pressable accessibilityRole="button" accessibilityLabel={'Opções de '+item.routine.title} accessibilityState={{expanded:options}}
         onPress={()=>setOptions(v=>!v)} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>{options?'Ocultar opções':'Opções ···'}</Text></Pressable>
       {options&&<View style={s.occActions}>
@@ -65,6 +65,7 @@ function OccurrenceCard({item,tracking,trackingReady,trackingBusy,today,onToggle
         <Pressable accessibilityRole="button" accessibilityLabel="Excluir rotina" onPress={()=>{setOptions(false);onRemove(item.routine.id);}} style={({pressed})=>[s.occOption,pressed&&s.pressed]}><Text style={s.occStatus}>Excluir rotina</Text></Pressable>
       </View>}
     </View>
+    {checkable&&<CompletionButton routine={item.routine} date={item.start} completed={complete} busy={trackingBusy} onPress={()=>onToggle(item.routine,item.start)}/>}
   </View>;
 }
 
@@ -152,10 +153,10 @@ const s=StyleSheet.create({
   dayCount:{fontSize:12,color:P.muted},
   emptyDay:{borderWidth:1,borderColor:P.line,borderRadius:11,paddingHorizontal:11,paddingVertical:10,backgroundColor:P.white},
   emptyDayText:{fontSize:13,lineHeight:18,color:P.muted},
-  occurrence:{flexDirection:'row',alignItems:'flex-start',gap:12,borderWidth:1,borderColor:P.line,borderRadius:14,padding:12,backgroundColor:P.white},
-  occTime:{width:76,borderRightWidth:1,borderColor:P.line,paddingRight:7,gap:4},
-  startTime:{fontSize:21,color:P.ink,fontWeight:'800',letterSpacing:-.4,fontVariant:['tabular-nums']},
-  endTime:{fontSize:12,lineHeight:17,color:P.muted,fontVariant:['tabular-nums']},
+  occurrence:{flexDirection:'row',alignItems:'flex-start',gap:8,flexWrap:'wrap',borderWidth:1,borderColor:P.line,borderRadius:14,padding:12,backgroundColor:P.white},
+  occTime:{width:92,minWidth:92,flexShrink:0,borderRightWidth:1,borderColor:P.line,paddingRight:7,gap:4},
+  startTime:{fontSize:22,flexShrink:0,color:P.ink,fontWeight:'800',letterSpacing:-.4,fontVariant:['tabular-nums']},
+  endTime:{fontSize:12,flexShrink:0,lineHeight:17,color:P.muted,fontVariant:['tabular-nums']},
   occContent:{flex:1,minWidth:0,gap:4},
   occOption:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:8},
   occActions:{flexDirection:'row',flexWrap:'wrap',gap:4},

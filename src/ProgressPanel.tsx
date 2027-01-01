@@ -16,8 +16,8 @@ export function CompletionButton({routine,date,completed,busy,onPress,style}:{
     testID={'completion-'+routine.id+'-'+localDateKey(date)}
     disabled={busy} onPress={onPress} onFocus={()=>setFocus(true)} onBlur={()=>setFocus(false)}
     style={({pressed})=>[s.check,completed&&s.checkDone,focus&&s.focus,busy&&s.disabled,pressed&&s.pressed,style]}>
-    <View style={[s.checkBox,completed&&s.checkedBox]}>{completed&&<Text style={s.checkMark}>✓</Text>}</View>
-    <Text style={[s.checkText,completed&&s.checkTextDone]}>{completed?'Concluída · Desfazer':'Marcar como feita'}</Text>
+    <View style={[s.checkBox,completed&&s.checkedBox]}>{completed&&<View style={s.checkMark}/>}</View>
+
   </Pressable>;
 }
 
@@ -74,14 +74,14 @@ export function ProgressPanel({stats,routines=[]}:{stats:MonthlyStats;routines?:
   </View>;
 }
 const s=StyleSheet.create({
-  check:{minHeight:48,borderWidth:1,borderColor:P.green,borderRadius:10,flexDirection:'row',alignItems:'center',justifyContent:'center',paddingVertical:5,paddingHorizontal:10,gap:8,backgroundColor:P.white},
-  checkDone:{backgroundColor:P.soft},
-  checkBox:{width:21,height:21,borderWidth:1.5,borderRadius:6,borderColor:P.green,alignItems:'center',justifyContent:'center'},
+  check:{width:48,height:48,minWidth:48,minHeight:48,flexShrink:0,borderWidth:1,borderColor:P.outline,borderRadius:11,alignItems:'center',justifyContent:'center',backgroundColor:P.white},
+  checkDone:{backgroundColor:P.soft,borderColor:P.green},
+  checkBox:{width:26,height:26,borderWidth:1.5,borderRadius:6,borderColor:P.green,alignItems:'center',justifyContent:'center'},
   checkedBox:{backgroundColor:P.green},
-  checkMark:{color:P.white,fontWeight:'800',fontSize:15,lineHeight:18},
+  checkMark:{width:8,height:14,borderRightWidth:2.5,borderBottomWidth:2.5,borderColor:P.white,transform:[{rotate:'45deg'}],marginBottom:3},
   checkText:{fontSize:13,lineHeight:18,color:P.green,fontWeight:'700',textAlign:'center',flexShrink:1},
   checkTextDone:{fontWeight:'800'},
-  focus:{borderColor:P.ink,borderWidth:2,paddingVertical:4,paddingHorizontal:9},
+  focus:{borderColor:P.ink,borderWidth:2},
   disabled:{opacity:.5},
   pressed:{opacity:.75},
   panel:{gap:10,paddingBottom:8},

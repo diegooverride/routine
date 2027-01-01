@@ -57,6 +57,25 @@ function Button({label,onPress,disabled=false,secondary=false,style,accessibleLa
     <Text style={[s.buttonText,secondary&&s.buttonSecondaryText]}>{label}</Text>
   </Pressable>;
 }
+function AgendaViewIcon({kind,color=P.green}:{kind:AgendaView;color?:string}){
+  return <View testID={'agenda-view-icon-'+kind} accessible={false} style={s.viewIcon}>
+    {kind==='list'?Array.from({length:3},(_,i)=><View key={i} style={s.viewIconListRow}><View style={[s.viewIconDot,{backgroundColor:color}]}/><View style={[s.viewIconLine,{backgroundColor:color}]}/></View>):
+      <View style={[s.viewIconCalendar,{borderColor:color}]}>
+        <View style={[s.viewIconHeader,{backgroundColor:color}]}/>
+        {kind==='month'?<View style={s.viewIconMonth}>{Array.from({length:9},(_,i)=><View key={i} style={[s.viewIconCell,{backgroundColor:color}]}/>)}</View>:
+          <View style={s.viewIconColumns}>{Array.from({length:kind==='day'?1:kind==='three'?3:7},(_,i)=><View key={i} style={[s.viewIconColumn,{backgroundColor:color}]}/>)}</View>}
+      </View>}
+  </View>;
+}
+function AgendaChoice({kind,label,selected,onPress}:{kind:AgendaView;label:string;selected:boolean;onPress:()=>void}){
+  const [focused,setFocused]=useState(false);
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected}}
+    {...(Platform.OS==='web'?{'aria-pressed':selected}:{})} onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}
+    onPress={onPress} style={({pressed})=>[s.viewChoice,selected&&s.viewChoiceSelected,focused&&s.focused,pressed&&s.pressed]}>
+    <AgendaViewIcon kind={kind}/><Text style={s.viewChoiceText}>{label}</Text>
+    {selected&&<View style={s.viewChoiceCheck}/>}
+  </Pressable>;
+}
 function MainNavigation({tab,onChange,wide}:{tab:MainTab;onChange:(tab:MainTab)=>void;wide:boolean}){
   const [focused,setFocused]=useState<MainTab|''>('');
   return <View style={[s.mainNav,wide?s.mainNavWide:s.mainNavMobile]} testID="main-navigation" accessibilityLabel="Seções principais">
@@ -393,9 +412,9 @@ export default function App() {
     const latest=r.id===latestId;
     return <View key={r.id} testID={"routine-card-"+r.id} style={[s.routine,latest&&s.routineLatest]}>
       <View style={s.routineSummary}>
-        <View style={s.timeRail}>
-          <Text style={s.timeBig}>{r.time}</Text>
-          {end&&<Text style={s.timeEnd}>até {formatTime(end)}{(occurrence?.start??next)&&end.getDate()!==(occurrence?.start??next)!.getDate()?' +1d':''}</Text>}
+        <View style={[s.timeRail,fontScale>1.2&&{width:Math.ceil(92*fontScale),minWidth:Math.ceil(92*fontScale)}]}>
+          <Text testID="routine-start-time" numberOfLines={1} style={s.timeBig}>{r.time}</Text>
+          {end&&<><Text testID="routine-end-time" numberOfLines={1} style={s.timeEnd}>até {formatTime(end)}</Text>{(occurrence?.start??next)&&end.getDate()!==(occurrence?.start??next)!.getDate()&&<Text style={s.timeEnd}>+1 dia</Text>}</>}
         </View>
         <View style={s.routineContent}>
           <Text accessibilityRole="header" style={s.routineTitle}>{r.title}</Text>
@@ -403,9 +422,9 @@ export default function App() {
           {occurrence&&(current.title!==r.title||current.time!==r.time||current.duration!==r.duration||dayLabel(current.days)!==dayLabel(r.days))&&<Text style={s.routineNext}>Próximas: {current.title} · {current.time}</Text>}
           {!todayIds.has(r.id)&&next&&<Text style={s.routineNext}>Próxima: {cap(shortDate(next))}</Text>}
         </View>
+        {trackingReady&&todayIds.has(r.id)&&<CompletionButton routine={r} date={now}
+          completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)}/>}
       </View>
-      {trackingReady&&todayIds.has(r.id)&&<CompletionButton routine={r} date={now}
-        completed={isComplete(tracking,r.id,localDateKey(now))} busy={trackingBusy} onPress={()=>toggleCompletion(r,now)} style={wide?s.desktopCompletion:undefined}/>}
       <View style={[s.statusBar,current.calendarName&&!current.calendarUpdateNeeded?s.statusLinked:undefined]}>
         <View style={[s.statusDot,current.calendarName&&!current.calendarUpdateNeeded?s.dotLinked:undefined]}/>
         <Text style={[s.statusText,current.calendarName&&!current.calendarUpdateNeeded?s.statusTextLinked:undefined]}>
@@ -511,18 +530,17 @@ export default function App() {
     <View style={s.top} testID="dashboard-header">
       <Image accessibilityLabel="Símbolo RhythmWay" style={s.brandIcon} source={logo}/>
       <View style={s.brandText}><Text style={s.brand}>RhythmWay</Text><Text style={s.slogan}>Find your rhythm. Your way.</Text></View>
-      {wide&&<MainNavigation tab={mainTab} onChange={chooseMainTab} wide/>}
     </View>
-    {!wide&&<MainNavigation tab={mainTab} onChange={chooseMainTab} wide={false}/>}
-    {(wide||(mainTab==='agenda'&&agendaView==='list'))&&<View style={[s.intro,wide&&s.introWide,!wide&&compactHeight&&s.introCompact]}>
+    <View style={[s.intro,wide&&s.introWide,!wide&&compactHeight&&s.introCompact]}>
       <View style={s.introCopy}>
         <Text style={s.eyebrow}>{cap(dateLabel(now))}</Text>
         <Text accessibilityRole="header" style={[s.headline,wide&&s.headlineWide,!wide&&compactHeight&&s.headlineCompact]}>Seu ritmo, hoje.</Text>
         {(!compactHeight||wide)&&<Text style={s.introText}>Reserve tempo para o que importa.</Text>}
       </View>
       {wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={[s.createButton,s.createButtonWide]}/>}
-    </View>}
-    <View style={[s.layout,wide&&s.layoutWide,!fallback&&s.layoutFixed,!wide&&(mainTab==='progress'||agendaView!=='list')&&s.layoutAgenda]}>
+    </View>
+    <MainNavigation tab={mainTab} onChange={chooseMainTab} wide={wide}/>
+    <View style={[s.layout,wide&&s.layoutWide,!fallback&&s.layoutFixed,!wide&&s.layoutAgenda]}>
       <View style={[s.list,!fallback&&s.listFixed]}>
         <View style={s.listHeading}>
           <Text accessibilityRole="header" style={s.title}>{mainTab==='progress'?'Progresso mensal':'Minhas rotinas'}</Text>
@@ -532,13 +550,13 @@ export default function App() {
               testID="routine-view-toggle" nativeID="rhythmway-view-toggle" onPress={()=>setViewMenuOpen(open=>!open)}
               onFocus={()=>setFocusedAction('view-menu')} onBlur={()=>setFocusedAction('')}
               style={({pressed})=>[s.viewToggle,focusedAction==='view-menu'&&s.focused,pressed&&s.pressed]}>
-              <Text style={s.viewToggleText}>{agendaLabel}</Text><View style={[s.toggleChevron,viewMenuOpen&&s.toggleChevronOpen]}/>
+              <AgendaViewIcon kind={agendaView}/><Text style={s.viewToggleText}>{agendaLabel}</Text><View style={[s.toggleChevron,viewMenuOpen&&s.toggleChevronOpen]}/>
             </Pressable>
             <CalendarCount count={saved.length}/>
           </View>}
         </View>
         {mainTab==='agenda'&&viewMenuOpen&&<View style={s.viewMenu} testID="routine-view-options">
-          {AGENDA_VIEWS.map(view=><Chip key={view.key} label={view.label} selected={view.key===agendaView} onPress={()=>chooseAgenda(view.key)}/>)}
+          {AGENDA_VIEWS.map(view=><AgendaChoice key={view.key} kind={view.key} label={view.label} selected={view.key===agendaView} onPress={()=>chooseAgenda(view.key)}/>)}
         </View>}
         {mainTab==='progress'?<PeriodNavigation view="month" anchor={progressAnchor} currentLabel="Este mês" onPrevious={()=>navigateAgenda(-1)} onNext={()=>navigateAgenda(1)} onToday={agendaToday}/>:agendaView!=='list'&&<PeriodNavigation view={agendaView} anchor={agendaAnchor}
           onPrevious={()=>navigateAgenda(-1)} onNext={()=>navigateAgenda(1)} onToday={agendaToday}/>}
@@ -566,7 +584,7 @@ export default function App() {
       {!wide&&<Button label="+ Nova rotina" disabled={!ready} onPress={()=>openForm()} style={s.createButton}/>}
       <View style={s.footer}>
         <Image accessibilityLabel="Símbolo RhythmWay no rodapé" style={s.footerIcon} source={logo}/>
-        <Text style={s.footerText}>RHYTHMWAY · V0.9</Text>
+        <Text style={s.footerText}>RHYTHMWAY · V0.10</Text>
         {wide&&<Text style={s.footerCaption}>Tempo para o que importa.</Text>}
       </View>
     </View>
@@ -660,8 +678,8 @@ const s=StyleSheet.create({
   tagDot:{width:8,height:8,borderRadius:4,backgroundColor:P.teal},
   tagText:{color:P.green,fontSize:10,fontWeight:'800',letterSpacing:1.2},
   mainNav:{flexDirection:'row',gap:6},
-  mainNavWide:{width:270},
-  mainNavMobile:{marginTop:8,width:'100%'},
+  mainNavWide:{width:270,marginBottom:12},
+  mainNavMobile:{width:'100%'},
   mainNavButton:{flex:1,minHeight:48,borderRadius:12,borderWidth:1,borderColor:P.outline,backgroundColor:P.white,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,paddingHorizontal:8},
   mainNavSelected:{backgroundColor:P.ink,borderColor:P.ink},
   mainNavFocus:{borderWidth:2,borderColor:P.green},
@@ -674,9 +692,9 @@ const s=StyleSheet.create({
   navCalendarDot:{width:2.5,height:2.5,borderRadius:1},
   navChart:{height:19,width:19,flexDirection:'row',alignItems:'flex-end',gap:3},
   navChartBar:{width:4,borderRadius:1.5},
-  intro:{marginTop:15,marginBottom:17,gap:10},
-  introCompact:{marginTop:8,marginBottom:10,gap:4},
-  introWide:{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',marginTop:25,marginBottom:23},
+  intro:{marginTop:12,marginBottom:10,gap:10},
+  introCompact:{marginTop:8,marginBottom:8,gap:4},
+  introWide:{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',marginTop:20,marginBottom:12},
   introCopy:{flex:1,minWidth:0},
   eyebrow:{color:P.green,fontSize:12,fontWeight:'800',letterSpacing:.6},
   headline:{color:P.ink,fontWeight:'900',fontSize:29,lineHeight:34,letterSpacing:-1.1,marginTop:2},
@@ -687,7 +705,7 @@ const s=StyleSheet.create({
   createButtonWide:{minWidth:180,paddingHorizontal:24},
   layout:{gap:20},
   layoutFixed:{flex:1,minHeight:0},
-  layoutAgenda:{marginTop:14},
+  layoutAgenda:{marginTop:10},
   layoutWide:{flexDirection:'row',alignItems:'stretch'},
   list:{flex:1,minWidth:0,gap:8},
   listFixed:{flex:1,minHeight:0},
@@ -701,7 +719,21 @@ const s=StyleSheet.create({
   viewToggleText:{fontSize:13,fontWeight:'800',color:P.green},
   toggleChevron:{width:7,height:7,borderBottomWidth:1.5,borderRightWidth:1.5,borderColor:P.green,transform:[{rotate:'45deg'}],marginBottom:4},
   toggleChevronOpen:{transform:[{rotate:'225deg'}],marginBottom:0},
-  viewMenu:{flexDirection:'row',flexWrap:'wrap',gap:6,padding:8,borderWidth:1,borderColor:P.line,borderRadius:12,backgroundColor:P.white},
+  viewMenu:{gap:2,padding:4,borderWidth:1,borderColor:P.line,borderRadius:12,backgroundColor:P.white},
+  viewChoice:{flexDirection:'row',alignItems:'center',minHeight:48,gap:11,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:'transparent'},
+  viewChoiceSelected:{backgroundColor:P.soft,borderColor:P.green},
+  viewChoiceText:{flex:1,fontSize:15,fontWeight:'700',color:P.ink},
+  viewChoiceCheck:{width:8,height:13,borderRightWidth:2,borderBottomWidth:2,borderColor:P.green,transform:[{rotate:'45deg'}],marginRight:5},
+  viewIcon:{height:20,width:20,justifyContent:'center',alignItems:'center',flexShrink:0,gap:3},
+  viewIconListRow:{flexDirection:'row',alignItems:'center',gap:3,width:17},
+  viewIconDot:{width:3,height:3,borderRadius:1},
+  viewIconLine:{flex:1,height:2,borderRadius:1},
+  viewIconCalendar:{width:19,height:18,borderWidth:1.5,borderRadius:3,overflow:'hidden',gap:2,padding:2},
+  viewIconHeader:{height:2,borderRadius:1},
+  viewIconColumns:{flex:1,flexDirection:'row',gap:1},
+  viewIconColumn:{flex:1,minWidth:1,borderRadius:.5,opacity:.8},
+  viewIconMonth:{flex:1,flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',gap:1},
+  viewIconCell:{width:3,height:2,borderRadius:.5},
   loading:{padding:28,alignItems:'center',gap:8},
   emptyCenter:{flexGrow:1,justifyContent:'center',alignItems:'center'},
   emptyCenterDesktop:{justifyContent:'flex-start'},
@@ -735,10 +767,10 @@ const s=StyleSheet.create({
   groupCount:{fontSize:12,color:P.muted,marginLeft:'auto'},
   routine:{backgroundColor:P.white,borderRadius:16,borderWidth:1,borderColor:P.line,padding:12,gap:7},
   routineLatest:{borderColor:P.green,borderWidth:2,padding:11},
-  routineSummary:{flexDirection:'row',alignItems:'flex-start',gap:13},
-  timeRail:{width:73,minWidth:73,borderRightWidth:1,borderColor:P.line,paddingRight:8,paddingTop:1,paddingBottom:6,gap:4},
-  timeBig:{fontSize:23,lineHeight:28,color:P.ink,fontWeight:'800',fontVariant:['tabular-nums'],letterSpacing:-.5},
-  timeEnd:{color:P.muted,fontSize:11,lineHeight:15,fontVariant:['tabular-nums']},
+  routineSummary:{flexDirection:'row',alignItems:'flex-start',gap:8,flexWrap:'wrap'},
+  timeRail:{width:92,minWidth:92,flexShrink:0,borderRightWidth:1,borderColor:P.line,paddingRight:8,paddingTop:1,paddingBottom:6,gap:4},
+  timeBig:{fontSize:22,lineHeight:28,flexShrink:0,color:P.ink,fontWeight:'800',fontVariant:['tabular-nums'],letterSpacing:-.5},
+  timeEnd:{color:P.muted,fontSize:12,lineHeight:16,flexShrink:0,fontVariant:['tabular-nums']},
   timeDot:{width:8,height:8,borderRadius:4,backgroundColor:P.outline,marginTop:6},
   dotLinked:{backgroundColor:P.green},
   routineContent:{flex:1,minWidth:0,gap:4},

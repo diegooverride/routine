@@ -224,7 +224,7 @@ test('agenda alterna cinco visões, navega períodos e não duplica registros',a
   await press('Ir para hoje');await choose('3 dias');await expect(page.getByTestId('agenda-day')).toHaveCount(3);await expect.poll(count).toBe(6);
   await choose('Semana');await expect(page.getByTestId('agenda-day')).toHaveCount(7);await expect.poll(count).toBe(6);
   await press('Próximo período');await expect(page.getByTestId('agenda-occurrence').getByRole('heading',{name:'Rotina noturna',exact:true})).toHaveCount(1);
-  await expect(page.getByText('até 00:15 (+1 dia)',{exact:true})).toBeVisible();
+  await expect(page.getByText('até 00:15',{exact:true})).toBeVisible();
   await press('Ir para hoje');await choose('Mês');
   await expect(page.getByTestId('month-grid')).toBeVisible();
   await expect(page.getByTestId('calendar-date-2027-01-01')).toHaveAttribute('aria-pressed','true');
@@ -433,4 +433,41 @@ test('editar rotina mantém histórico, identidade, aviso externo e novas ocorr�
   await page.getByRole('button',{name:'Progresso',exact:true}).click();
   await expect(page.getByTestId('progress-planned')).toHaveText('3');
   await expect(page.getByTestId('progress-completed')).toHaveText('1');
+});
+
+test('ícones no menu vertical, horário inteiro e check quadrado no canto',async({page},info)=>{
+  await page.clock.setFixedTime(new Date('2027-01-03T15:00:00Z'));
+  for(const [width,height] of info.project.name==='mobile'?[[320,568],[360,640],[390,844]]:[[1360,900]]){
+    await page.setViewportSize({width,height});await page.goto('/');
+    await page.evaluate(()=>localStorage.setItem('rotinas:v1',JSON.stringify(['08:20','23:59','00:00'].map((time,i)=>({id:'clock'+i,title:'Rotina '+time,days:[0,1,2,3,4,5,6],time,duration:25,reminder:5,startsOn:'2027-01-01'})))));
+    await page.reload();await expect(page.getByRole('heading',{name:'Rotina 08:20',exact:true})).toBeVisible();
+    const headline=await page.getByRole('heading',{name:'Seu ritmo, hoje.',exact:true}).boundingBox();
+    const nav=await page.getByTestId('main-navigation').boundingBox();
+    expect(nav!.y).toBeGreaterThan(headline!.y+headline!.height-1);
+    const verifyTimes=async(prefix:string)=>{
+      for(const field of ['start','end']){
+        for(const item of await page.getByTestId(prefix+'-'+field+'-time').all()){
+          const result=await item.evaluate(e=>{const range=document.createRange();range.selectNodeContents(e);const rects=[...range.getClientRects()];return {lines:new Set(rects.map(r=>Math.round(r.top))).size,client:e.clientWidth,scroll:e.scrollWidth,textWidth:range.getBoundingClientRect().width,text:e.textContent};});
+          expect(result.lines).toBe(1);expect(result.scroll).toBeLessThanOrEqual(result.client+1);expect(result.textWidth).toBeLessThanOrEqual(result.client+1);
+        }
+      }
+    };
+    await verifyTimes('routine');
+    const check=page.getByTestId('completion-clock0-2027-01-03');
+    const card=page.getByTestId('routine-card-clock0');
+    const [cb,rb]=await Promise.all([check.boundingBox(),card.boundingBox()]);
+    expect(cb!.width).toBeGreaterThanOrEqual(44);expect(cb!.height).toBeGreaterThanOrEqual(44);expect(cb!.width).toBeCloseTo(cb!.height,0);
+    expect(rb!.x+rb!.width-(cb!.x+cb!.width)).toBeLessThan(20);expect(cb!.y-rb!.y).toBeLessThan(20);
+    const was=await check.getAttribute('aria-pressed');await check.click();await expect(check).toHaveAttribute('aria-pressed',was==='true'?'false':'true');
+    await page.reload();await expect(check).toHaveAttribute('aria-pressed',was==='true'?'false':'true');
+    const toggle=page.getByTestId('routine-view-toggle');await toggle.click();
+    const menu=page.getByTestId('routine-view-options');
+    const options=menu.getByRole('button');await expect(options).toHaveCount(5);
+    const boxes=await Promise.all((await options.all()).map(o=>o.boundingBox()));
+    for(let i=1;i<boxes.length;i++){expect(boxes[i]!.y).toBeGreaterThanOrEqual(boxes[i-1]!.y+boxes[i-1]!.height);expect(boxes[i]!.x).toBeCloseTo(boxes[0]!.x,0);expect(boxes[i]!.width).toBeCloseTo(boxes[0]!.width,0);}
+    for(const key of ['list','day','three','week','month'])await expect(menu.getByTestId('agenda-view-icon-'+key)).toBeVisible();
+    await menu.getByRole('button',{name:'Dia',exact:true}).click();await verifyTimes('agenda');
+    await page.getByRole('button',{name:'Próximo período',exact:true}).click();await expect(page.locator('[data-testid^="completion-"]')).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+  }
 });
